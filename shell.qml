@@ -1,17 +1,87 @@
-// Desktop widgets (weather + system on the right, battery + network on the left) styled to match Caelestia. v2
+// Desktop widgets (weather + system on the right, battery + network + homelab on the left)
+// styled to match Caelestia. v2
 // Colours follow Caelestia's wallpaper scheme (~/.local/state/caelestia/scheme.json).
 // Start: qs -c desk-widgets -d   Stop: qs kill -c desk-widgets
 import QtQuick
 import QtQuick.Layouts
 import Quickshell
+import Quickshell.Hyprland
 import Quickshell.Io
 import Quickshell.Wayland
 
 ShellRoot {
     id: root
 
+    // ---------- Pause while nobody can see the cards ----------
+    // The refresh timers below only run while `awake`: the screen isn't locked
+    // and at least one card column is not covered by a window on the current
+    // workspace (a lone 16:9 window on the ultrawide leaves both columns
+    // visible, so they keep updating). Weather (every 15 min) always runs.
+    readonly property bool awake: preview || (!pet.locked && !(leftCovered && rightCovered))
+    property bool leftCovered: false
+    property bool rightCovered: false
+    property real leftColH: 0          // set by the two column windows below
+    property real rightColH: 0
+    // fresh CPU / network baselines after a pause (else the first reading averages the whole pause)
+    onAwakeChanged: {
+        console.info("desk-widgets:", awake ? "awake" : "paused");
+        if (awake) { lastCpu = null; lastNet = null }
+    }
+    onLeftColHChanged: coverSoon.restart()
+    onRightColHChanged: coverSoon.restart()
+
+    Process {
+        id: coverProc
+        command: ["sh", "-c", "hyprctl -j monitors; echo @@SPLIT@@; hyprctl -j clients"]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                const parts = text.split("@@SPLIT@@");
+                let mons, wins;
+                try { mons = JSON.parse(parts[0]); wins = JSON.parse(parts[1]); } catch (e) { return; }
+                const m = mons.find(x => x.focused) ?? mons[0];
+                if (!m) return;
+                const ws = m.activeWorkspace?.name, sp = m.specialWorkspace?.name;
+                const vis = wins.filter(c => c.mapped && !c.hidden && c.monitor === m.id
+                                         && (c.workspace?.name === ws || (sp && c.workspace?.name === sp)));
+                const s = m.scale || 1, W = m.width / s, rsv = m.reserved ?? [0, 0, 0, 0];
+                // an area counts as covered when >= 90% of a 12 x 6 grid of points
+                // across it lies under some window (works for any number of windows,
+                // e.g. two tiled windows splitting the area between them)
+                const under = (px, py) => vis.some(c => {
+                    const cx = c.at[0] - m.x, cy = c.at[1] - m.y;
+                    return px >= cx && px < cx + c.size[0] && py >= cy && py < cy + c.size[1];
+                });
+                const covered = (x, y, w, h) => {
+                    if (h <= 0 || w <= 0) return true;
+                    let hit = 0;
+                    for (let i = 0; i < 12; i++)
+                        for (let j = 0; j < 6; j++)
+                            if (under(x + (i + 0.5) * w / 12, y + (j + 0.5) * h / 6)) hit++;
+                    return hit >= 0.9 * 72;
+                };
+                root.leftCovered = covered(rsv[0] + root.edgeMargin, rsv[1] + root.edgeMargin, 320, root.leftColH);
+                root.rightCovered = covered(W - root.edgeMargin - root.cardWidth, root.edgeMargin, root.cardWidth, root.rightColH);
+            }
+        }
+    }
+    Timer { id: coverSoon; interval: 150; onTriggered: if (!coverProc.running) coverProc.running = true; else coverSoon.restart() }
+    Timer {   // safety net (e.g. a floating window resized by hand sends no event)
+        interval: 5000; running: true; repeat: true; triggeredOnStart: true
+        onTriggered: if (!coverProc.running) coverProc.running = true
+    }
+    Connections {
+        target: Hyprland
+        function onRawEvent(event) {
+            if (/^(workspace|focusedmon|openwindow|closewindow|movewindow|changefloatingmode|fullscreen|activespecial|activewindowv2)/.test(event.name))
+                coverSoon.restart();
+        }
+    }
+
     // ---------- Settings ----------
-    readonly property string location: ""      // "" = adaptive (GeoClue Wi-Fi, then IP). Or fixed "lat,lon", e.g. "6.93,79.85"
+    // Weather location: "" = adaptive (GeoClue Wi-Fi, then IP). For a fixed place on this machine only,
+    // put "lat,lon" (e.g. 6.93,79.85) in a file named location.txt next to this file (not shared through git).
+    readonly property string location: locationFile.text().trim()
+    FileView { id: locationFile; path: Quickshell.shellPath("location.txt"); blockLoading: true; printErrors: false }
     readonly property real cardOpacity: 0.5
     readonly property int edgeMargin: 30
     readonly property int cardWidth: 360
@@ -116,7 +186,7 @@ ShellRoot {
         }
     }
     Timer {
-        interval: 60000; running: true; repeat: true; triggeredOnStart: true
+        interval: 60000; running: root.awake; repeat: true; triggeredOnStart: true
         onTriggered: dfProc.running = true
     }
 
@@ -303,13 +373,13 @@ ShellRoot {
     FileView { id: fWireless; path: "/proc/net/wireless"; blockLoading: true }
 
     Timer {
-        interval: 1500; running: true; repeat: true; triggeredOnStart: true
+        interval: 1500; running: root.awake; repeat: true; triggeredOnStart: true
         onTriggered: {
             fNetDev.reload();
             let rx = 0, tx = 0;
             for (const line of fNetDev.text().split("\n").slice(2)) {
                 const p = line.trim().split(/[:\s]+/);
-                if (p.length < 10 || p[0] === "lo" || p[0].startsWith("docker") || p[0].startsWith("veth") || p[0].startsWith("virbr")) continue;
+                if (p.length < 10 || p[0] === "lo" || p[0].startsWith("docker") || p[0].startsWith("veth") || p[0].startsWith("virbr") || p[0].startsWith("tailscale")) continue;
                 rx += +p[1]; tx += +p[9];
             }
             const t = Date.now();
@@ -348,7 +418,7 @@ ShellRoot {
         }
     }
     Timer {
-        interval: 10000; running: true; repeat: true; triggeredOnStart: true
+        interval: 10000; running: root.awake; repeat: true; triggeredOnStart: true
         onTriggered: nmProc.running = true
     }
 
@@ -381,6 +451,7 @@ ShellRoot {
             implicitWidth: root.cardWidth
             implicitHeight: column.implicitHeight
 
+            Binding { target: root; property: "rightColH"; value: column.implicitHeight }
             ColumnLayout {
                 id: column
                 width: root.cardWidth
@@ -599,6 +670,7 @@ ShellRoot {
             implicitWidth: 320
             implicitHeight: leftCol.implicitHeight
 
+            Binding { target: root; property: "leftColH"; value: leftCol.implicitHeight }
             ColumnLayout {
                 id: leftCol
                 width: 320

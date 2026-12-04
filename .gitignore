@@ -1,2 +1,4 @@
 # compiled helper; rebuild with helpers/build.sh
 helpers/lock-notify
+# this machine's fixed weather location (optional)
+location.txt
