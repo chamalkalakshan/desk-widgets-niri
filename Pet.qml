@@ -34,6 +34,7 @@ Scope {
     readonly property real size: 1.45               // 1 = original size
     readonly property int trickEverySec: 5          // a trick by itself about this often (plus up to 4 s)
     readonly property int trickEverySecEmpty: 2     // the same on an empty workspace (plus up to 2 s)
+    readonly property int trickEverySecBeside: 12   // next to a lone window you are working in (plus up to 4 s)
     readonly property int sleepAfterIdleMin: 10     // falls asleep after this many minutes without mouse movement
     readonly property bool onlyOnEmptyWorkspace: true   // false = always on the desktop
     readonly property real appearDelaySec: 2.5      // wait this long on an empty workspace before popping up
@@ -229,7 +230,9 @@ Scope {
     readonly property bool byProfile: paceByPowerProfile && shell.batPct > 0
     readonly property bool perf: PowerProfiles.profile === PowerProfile.Performance
     readonly property bool saver: byProfile ? !perf : batteryAware && shell.batStatus === "Discharging"
-    readonly property bool lively: roomy && !saver
+    // lively only on a really empty workspace; next to a lone window (you are working
+    // in it) it stays calm: fewer tricks, and it may doze off
+    readonly property bool lively: roomy && !saver && loneLeft < 0
     onLivelyChanged: if (lively) { now = Date.now(); trickTimer.interval = 1200; trickTimer.restart() }
     onSaverChanged: {
         trickTimer.interval = (saver ? trickEverySecBattery : trickEverySec) * 1000;
@@ -315,6 +318,7 @@ Scope {
         onTriggered: {
             interval = pet.saver ? (pet.trickEverySecBattery + Math.random() * 15) * 1000
                      : pet.lively ? (pet.trickEverySecEmpty + Math.random() * 2) * 1000
+                     : pet.loneLeft >= 0 ? (pet.trickEverySecBeside + Math.random() * 4) * 1000
                                   : (pet.trickEverySec + Math.random() * 4) * 1000;
             if (pet.speech !== "" || enter.running || spin.running || dance.running || bigJump.running || walk.running || hop.running) return;
             let n;
