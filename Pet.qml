@@ -460,7 +460,7 @@ Scope {
             const p = JSON.parse(store.text());
             if (typeof p.left === "number" && typeof p.bottom === "number") { posLeft = p.left; posBottom = p.bottom <= 0 ? groundBottom : p.bottom }
         } catch (e) {}
-        posLeft = Math.max(-40, Math.min(maxLeft(), posLeft));
+        posLeft = Math.max(0, Math.min(maxLeft(), posLeft));
         try {
             const r = JSON.parse(saidStore.text());
             if (Array.isArray(r)) recent = r.filter(x => typeof x === "string").slice(-recentMax);
@@ -470,8 +470,9 @@ Scope {
     function maxLeft() {
         const sw = Quickshell.screens[0] ? Quickshell.screens[0].width : 1920;
         const usual = (stayOnLeftHalf ? sw / 2 : sw) - 220 * size;
-        // next to a lone window: its own window may overlap the lone one by 40 px (that part is empty)
-        return loneLeft >= 0 ? Math.max(-40, Math.min(usual, loneLeft - 220 * size + 40)) : usual;
+        // next to a lone window: stop where the widest quote box (centred on the buddy) still
+        // ends 14 px short of that window, so the box never has to slide off-centre
+        return loneLeft >= 0 ? Math.max(0, Math.min(usual, loneLeft - 220 * size - 4)) : usual;
     }
     function savePosition() {
         store.setText(JSON.stringify({ left: Math.round(posLeft), bottom: Math.round(posBottom) }));
@@ -682,7 +683,9 @@ Scope {
             readonly property real roomLeft: Math.max(4, -pet.posLeft / pet.size + 6)
             readonly property real roomRight: pet.loneLeft < 0 ? 216
                 : Math.min(216, (pet.loneLeft - 14 - pet.posLeft) / pet.size)
-            readonly property real room: Math.max(80, roomRight - roomLeft)
+            // centred on the buddy: as wide as the nearer side allows (more lines when tight);
+            // only a box narrower than 92 would have to slide sideways instead
+            readonly property real room: Math.max(92, 2 * Math.min(centre - roomLeft, roomRight - centre))
             // horizontal shift from the buddy's centre, keeping the bubble inside the room
             readonly property real nudge: Math.max(roomLeft + width / 2, Math.min(roomRight - width / 2, centre)) - centre
             x: centre + nudge - width / 2
@@ -1314,7 +1317,7 @@ Scope {
                     pet.dragging = true;
                     const sw = win.screen ? win.screen.width : 1920, sh = win.screen ? win.screen.height : 1080;
                     walk.stop();
-                    pet.posLeft = Math.max(-40, Math.min(pet.stayOnLeftHalf ? pet.maxLeft() : sw - win.width + 40, pet.posLeft + mx * pet.size));
+                    pet.posLeft = Math.max(0, Math.min(pet.stayOnLeftHalf ? pet.maxLeft() : sw - win.width, pet.posLeft + mx * pet.size));
                     pet.posBottom = Math.max(Math.min(0, pet.groundBottom), Math.min(sh - win.height, pet.posBottom - my * pet.size));
                 }
                 onReleased: {
