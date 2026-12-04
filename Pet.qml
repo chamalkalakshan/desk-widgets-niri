@@ -629,13 +629,20 @@ Scope {
         // ----- speech bubble -----
         Rectangle {
             id: bubble
-            anchors.horizontalCenter: body.horizontalCenter
-            // near the left screen edge the window hangs off the screen: slide the bubble back into view
-            readonly property real nudge: Math.max(0, -pet.posLeft / pet.size + 6 - (body.x + body.width / 2 - width / 2))
-            anchors.horizontalCenterOffset: nudge
+            // Room the bubble may use, in stage units: it must stay inside the buddy's own
+            // window (anything outside is cut off), on screen at the left edge, and (niri)
+            // clear of a lone window floating in the middle. Narrower room = more lines.
+            readonly property real centre: body.x + body.width / 2
+            readonly property real roomLeft: Math.max(4, -pet.posLeft / pet.size + 6)
+            readonly property real roomRight: pet.loneLeft < 0 ? 216
+                : Math.min(216, (pet.loneLeft - 14 - pet.posLeft) / pet.size)
+            readonly property real room: Math.max(80, roomRight - roomLeft)
+            // horizontal shift from the buddy's centre, keeping the bubble inside the room
+            readonly property real nudge: Math.max(roomLeft + width / 2, Math.min(roomRight - width / 2, centre)) - centre
+            x: centre + nudge - width / 2
             anchors.bottom: body.top
             anchors.bottomMargin: 16
-            width: Math.min(204, bubbleText.implicitWidth + 28)
+            width: Math.min(204, room, bubbleText.implicitWidth + 28)
             height: bubbleText.implicitHeight + 18
             radius: 16
             color: Qt.alpha(pet.shell.surface, 0.88)
@@ -650,7 +657,7 @@ Scope {
             Text {
                 id: bubbleText
                 anchors.centerIn: parent
-                width: Math.min(implicitWidth, 176)
+                width: Math.min(implicitWidth, bubble.width - 28)
                 text: pet.speech
                 wrapMode: Text.WordWrap
                 horizontalAlignment: Text.AlignHCenter
@@ -660,7 +667,7 @@ Scope {
             Rectangle {   // little tail
                 width: 12; height: 12; rotation: 45
                 anchors.horizontalCenter: parent.horizontalCenter
-                anchors.horizontalCenterOffset: -Math.min(bubble.nudge, bubble.width / 2 - 20)
+                anchors.horizontalCenterOffset: -Math.max(-(bubble.width / 2 - 20), Math.min(bubble.nudge, bubble.width / 2 - 20))
                 anchors.verticalCenter: parent.bottom
                 color: parent.color
                 z: -1
