@@ -101,6 +101,12 @@ Scope {
     property bool settled: false       // false for the first seconds, so start-up isn't taken for a wallpaper change
 
     readonly property bool idle: now - lastMove > 8000
+    // something is going on: worth the per-frame redraw of breathing
+    readonly property bool busyLook: !idle || speech !== "" || hovered || dragging || walk.running
+    // the z's float only at the start of a nap
+    property bool zzzFresh: false
+    onAsleepChanged: { zzzFresh = asleep; if (asleep) zzzStop.restart() }
+    Timer { id: zzzStop; interval: 20000; onTriggered: pet.zzzFresh = false }
     readonly property bool night: { const h = new Date(now).getHours(); return nightFrom <= nightTo ? (h >= nightFrom && h < nightTo) : (h >= nightFrom || h < nightTo) }
     property bool emptyWs: false       // the current workspace has no windows
     // niri: left edge (px) of the lone floating window in the middle, -1 = no such window.
@@ -1077,12 +1083,22 @@ Scope {
                     border.width: 1
                     border.color: Qt.alpha("#000000", 0.18)
                     transformOrigin: Item.Bottom
-                    SequentialAnimation on scale {
-                        running: pet.live && !pet.saver   // a constant animation keeps the screen redrawing
+                    // Breathing redraws the screen every frame, so it only runs while something
+                    // is going on (just appeared, talking, hovered, moving, a trick); when all is
+                    // quiet it eases back to rest and the buddy just blinks now and then.
+                    SequentialAnimation {
+                        id: breathe
                         loops: Animation.Infinite
-                        NumberAnimation { to: 1.035; duration: pet.asleep ? 2200 : 1300; easing.type: Easing.InOutSine }
-                        NumberAnimation { to: 1.0; duration: pet.asleep ? 2200 : 1300; easing.type: Easing.InOutSine }
+                        NumberAnimation { target: torso; property: "scale"; to: 1.035; duration: pet.asleep ? 2200 : 1300; easing.type: Easing.InOutSine }
+                        NumberAnimation { target: torso; property: "scale"; to: 1.0; duration: pet.asleep ? 2200 : 1300; easing.type: Easing.InOutSine }
                     }
+                    NumberAnimation { id: breatheRest; target: torso; property: "scale"; to: 1.0; duration: 700; easing.type: Easing.OutSine }
+                    readonly property bool breathing: pet.live && !pet.saver && pet.busyLook
+                    onBreathingChanged: {
+                        if (breathing) { breatheRest.stop(); breathe.restart() }
+                        else { breathe.stop(); breatheRest.restart() }
+                    }
+                    Component.onCompleted: if (breathing) breathe.restart()
 
                     // belly
                     Rectangle {
