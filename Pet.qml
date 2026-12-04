@@ -9,8 +9,11 @@
 //   When a window is open on the workspace it fades out and everything stops (no timers, no drawing)
 // - while the screen is locked it is gone (the desktop shows through the lock screen);
 //   helpers/lock-notify tells it the moment the lock starts and ends
-// - on battery it saves power: no breathing animation, a trick only about once a minute, slower
-//   cursor tracking, no lively empty-workspace mode, and it dozes off after 2 minutes
+// - on a laptop its energy follows the power profile (a PC without a battery is always lively):
+//   "power saver" = asleep (nothing runs until you hover or click it);
+//   "balanced" = calm: a trick every 30-45 s, no breathing animation, slower cursor tracking,
+//   dozes off after 15 idle minutes;
+//   "performance" = lively: a trick every 2-4 s, strolls and chatter, breathing, never dozes off
 // - every few seconds it does a trick by itself: spin, dance, big jump, stroll, wink, look around
 // - colours are taken from the wallpaper scheme (through `shell`) and made more vivid; when the
 //   wallpaper changes it notices and celebrates
@@ -18,6 +21,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Hyprland
 import Quickshell.Io
+import Quickshell.Services.UPower
 import Quickshell.Wayland
 
 Scope {
@@ -28,17 +32,22 @@ Scope {
     // ---------- Settings ----------
     readonly property bool enabled: true
     readonly property real size: 1.45               // 1 = original size
-    readonly property int trickEverySec: 9          // a trick by itself about this often (plus up to 6 s)
-    readonly property int trickEverySecEmpty: 3     // the same on an empty workspace (plus up to 3 s)
+    readonly property int trickEverySec: 5          // a trick by itself about this often (plus up to 4 s)
+    readonly property int trickEverySecEmpty: 2     // the same on an empty workspace (plus up to 2 s)
     readonly property int sleepAfterIdleMin: 10     // falls asleep after this many minutes without mouse movement
     readonly property bool onlyOnEmptyWorkspace: true   // false = always on the desktop
     readonly property real appearDelaySec: 2.5      // wait this long on an empty workspace before popping up
     readonly property bool stayOnLeftHalf: true     // never cross the middle of the screen
-    readonly property real groundBottom: -4         // where it stands unless dragged: feet on Caelestia's bottom screen border,
-                                                    // so it doesn't look like it floats in the wallpaper (70 = the old spot)
+    // where it stands unless dragged: its feet right on the bottom edge of the screen.
+    // niri: the screen edge itself; Hyprland: on Caelestia's bottom screen border
+    readonly property real groundBottom: shell.niri ? -15 : -4
     readonly property bool batteryAware: true       // calm down while running on battery
-    readonly property int trickEverySecBattery: 45  // tricks on battery (plus up to 30 s)
-    readonly property int sleepAfterIdleMinBattery: 2
+    readonly property int trickEverySecBattery: 30  // tricks in calm mode: balanced profile, or on battery (plus up to 15 s)
+    readonly property int sleepAfterIdleMinBattery: 15
+    readonly property bool paceByPowerProfile: true // laptops only (needs a battery): energy follows the power profile: power saver = asleep, balanced = a little
+                                                    // active, performance = very active. false = by battery / mains as before
+    readonly property bool sleepInCorner: true      // before it sleeps it walks to the bottom-left corner
+    readonly property bool sleepInPowerSaver: true  // power profile "power saver": it sleeps (hover or click wakes it for a moment)
     readonly property int nightFrom: 1              // also sleeps between these hours
     readonly property int nightTo: 6
 
@@ -205,21 +214,59 @@ Scope {
         }
     }
     Timer { id: vanishTimer; interval: 450; onTriggered: if (!pet.fadeIn) pet.shown = false }
-    readonly property bool saver: batteryAware && shell.batStatus === "Discharging"
-    readonly property bool lively: emptyWs && !saver
+    // calm mode (no breathing animation, slow cursor tracking, few tricks, no lively mode):
+    // by power profile it is on in "balanced" and off in "performance"; otherwise on while on battery
+    // only on a machine with a battery (a laptop); a desktop PC is simply always lively
+    readonly property bool byProfile: paceByPowerProfile && shell.batPct > 0
+    readonly property bool perf: PowerProfiles.profile === PowerProfile.Performance
+    readonly property bool saver: byProfile ? !perf : batteryAware && shell.batStatus === "Discharging"
+    readonly property bool lively: roomy && !saver
     onLivelyChanged: if (lively) { now = Date.now(); trickTimer.interval = 1200; trickTimer.restart() }
     onSaverChanged: {
         trickTimer.interval = (saver ? trickEverySecBattery : trickEverySec) * 1000;
         trickTimer.restart();
-        if (!settled) return;
-        awakeUntil = Date.now() + 15000;
-        now = Date.now();
-        speech = saver ? "On battery. I'll keep still." : "Plugged in! Full energy!";
-        hush.restart();
-        if (!saver) { burstGlyph = "✦"; burstAnim.restart(); spin.restart() }
+        modeSay.restart();
     }
-    readonly property bool asleep: !lively && now > awakeUntil && !hovered && !dragging
-                                   && (night || now - lastMove > (saver ? sleepAfterIdleMinBattery : sleepAfterIdleMin) * 60000)
+    // the mode changed (power profile, or battery / mains): say so once things have settled
+    Timer {
+        id: modeSay
+        interval: 60
+        onTriggered: {
+            if (!pet.settled) return;
+            pet.now = Date.now();
+            if (pet.powerSave) {
+                pet.awakeUntil = pet.now + 4000;
+                pet.speech = "Power saver... nap time.";
+            } else {
+                pet.awakeUntil = pet.now + 15000;
+                pet.speech = pet.byProfile ? (pet.saver ? "Balanced mode. Taking it easy." : "Performance mode! Full energy!")
+                                                    : (pet.saver ? "On battery. Saving a little." : "Plugged in! Full energy!");
+                if (!pet.saver) { pet.burstGlyph = "✦"; burstAnim.restart(); spin.restart() }
+            }
+            hush.restart();
+        }
+    }
+    readonly property bool powerSave: sleepInPowerSaver && shell.batPct > 0 && PowerProfiles.profile === PowerProfile.PowerSaver
+    onPowerSaveChanged: modeSay.restart()
+    // sleepy: first it walks to its corner (bottom left), there it lies down
+    readonly property real bedLeft: -62      // window position that puts the lying buddy about 10 px from the left screen edge
+    property bool bedWalk: false
+    readonly property bool asleep: wantSleep && !bedWalk
+    onWantSleepChanged: {
+        if (!wantSleep) { bedWalk = false; return }
+        if (!sleepInCorner || !shown || !fadeIn || locked) return;
+        const far = posLeft - bedLeft;
+        if (Math.abs(far) < 12 && Math.abs(posBottom - groundBottom) < 4) return;
+        if (speech === "") { speech = "*yawn* Bedtime..."; hush.restart() }
+        walkDir = far > 0 ? -1 : 1; walkTo = bedLeft;
+        walkMs = Math.max(800, Math.round(Math.abs(far) * 9 / 400) * 400);
+        bedDrop.restart();
+        walk.restart();
+        bedWalk = true;     // after the restart: a walk that was already running stops first, and that clears it
+    }
+    NumberAnimation { id: bedDrop; target: pet; property: "posBottom"; to: pet.groundBottom; duration: 600; easing.type: Easing.InOutQuad }
+    readonly property bool wantSleep: now > awakeUntil && !hovered && !dragging
+                                   && (powerSave || (!lively && (night || now - lastMove > (saver ? sleepAfterIdleMinBattery : sleepAfterIdleMin) * 60000)))
     readonly property bool hot: shell.cpuTemp >= 85
     readonly property bool lowBattery: shell.batPct > 0 && shell.batPct <= 20 && shell.batStatus !== "Charging"
     readonly property string mood: asleep ? "sleep" : speech !== "" ? "talk" : hot ? "hot" : lowBattery ? "sad" : hovered ? "happy" : "normal"
@@ -257,14 +304,14 @@ Scope {
         running: pet.live && !pet.asleep && !pet.dragging
         repeat: true
         onTriggered: {
-            interval = pet.saver ? (pet.trickEverySecBattery + Math.random() * 30) * 1000
-                     : pet.lively ? (pet.trickEverySecEmpty + Math.random() * 3) * 1000
-                                  : (pet.trickEverySec + Math.random() * 6) * 1000;
+            interval = pet.saver ? (pet.trickEverySecBattery + Math.random() * 15) * 1000
+                     : pet.lively ? (pet.trickEverySecEmpty + Math.random() * 2) * 1000
+                                  : (pet.trickEverySec + Math.random() * 4) * 1000;
             if (pet.speech !== "" || enter.running || spin.running || dance.running || bigJump.running || walk.running || hop.running) return;
             let n;
             // on an empty workspace: strolls and chatter come up more often
-            const choices = pet.lively ? [0, 1, 2, 3, 3, 4, 5, 6, 6] : [0, 1, 2, 3, 4, 5];
-            do { n = choices[Math.floor(Math.random() * choices.length)] } while (n === pet.lastTrick);
+            const choices = pet.lively ? [0, 1, 2, 3, 3, 4, 5, 6, 6, 6, 6, 6, 7] : [0, 1, 2, 3, 4, 5, 6, 6, 6, 6, 6, 7];
+            do { n = choices[Math.floor(Math.random() * choices.length)] } while (n === pet.lastTrick && n !== 6);
             pet.lastTrick = n;
             if (n === 0) spin.restart();
             else if (n === 1) { pet.burstGlyph = "♪"; burstAnim.restart(); dance.restart() }
@@ -746,6 +793,7 @@ Scope {
             }
             ParallelAnimation {
                 id: walk
+                onRunningChanged: if (!running) pet.bedWalk = false     // arrived (or stopped): now it may lie down
                 NumberAnimation { target: pet; property: "posLeft"; to: pet.walkTo; duration: pet.walkMs; easing.type: Easing.InOutSine }
                 SequentialAnimation {
                     NumberAnimation { target: bodyRot; property: "angle"; to: pet.walkDir * 9; duration: 200 }
