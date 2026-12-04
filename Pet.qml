@@ -34,6 +34,8 @@ Scope {
     readonly property bool onlyOnEmptyWorkspace: true   // false = always on the desktop
     readonly property real appearDelaySec: 2.5      // wait this long on an empty workspace before popping up
     readonly property bool stayOnLeftHalf: true     // never cross the middle of the screen
+    readonly property real groundBottom: -4         // where it stands unless dragged: feet on Caelestia's bottom screen border,
+                                                    // so it doesn't look like it floats in the wallpaper (70 = the old spot)
     readonly property bool batteryAware: true       // calm down while running on battery
     readonly property int trickEverySecBattery: 45  // tricks on battery (plus up to 30 s)
     readonly property int sleepAfterIdleMinBattery: 2
@@ -54,7 +56,7 @@ Scope {
 
     // ---------- State ----------
     property real posLeft: 130
-    property real posBottom: 70
+    property real posBottom: groundBottom
     property real cursorX: -1
     property real cursorY: -1
     property real lastMove: Date.now()
@@ -820,7 +822,7 @@ Scope {
                     const sw = win.screen ? win.screen.width : 1920, sh = win.screen ? win.screen.height : 1080;
                     walk.stop();
                     pet.posLeft = Math.max(-40, Math.min(pet.stayOnLeftHalf ? pet.maxLeft() : sw - win.width + 40, pet.posLeft + mx * pet.size));
-                    pet.posBottom = Math.max(0, Math.min(sh - win.height, pet.posBottom - my * pet.size));
+                    pet.posBottom = Math.max(Math.min(0, pet.groundBottom), Math.min(sh - win.height, pet.posBottom - my * pet.size));
                 }
                 onReleased: {
                     if (moved) { pet.dragging = false; pet.savePosition() }
