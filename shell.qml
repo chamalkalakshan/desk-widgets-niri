@@ -249,8 +249,13 @@ ShellRoot {
     // ---------- GPU power (Nvidia only; the row is hidden where there is no nvidia-smi) ----------
     property real gpuWatts: -1         // -1 = unknown
     property real gpuWattsMax: 250
+    property bool gpuOk: true
+    property real gpuStarted: 0
+    Timer { id: gpuBack; onTriggered: root.gpuOk = true }
     Process {
-        running: root.awake   // stopped while paused, started again on wake
+        running: root.awake && root.gpuOk   // stopped while paused, started again on wake
+        onStarted: root.gpuStarted = Date.now()
+        onExited: { root.gpuOk = false; gpuBack.interval = Date.now() - root.gpuStarted > 30000 ? 3000 : 60000; gpuBack.restart() }
         // one long-running nvidia-smi that prints a line every 2 s
         command: ["sh", "-c", "command -v nvidia-smi >/dev/null && exec nvidia-smi --query-gpu=power.draw,power.limit --format=csv,noheader,nounits -l 2"]
         stdout: SplitParser {
