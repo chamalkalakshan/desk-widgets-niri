@@ -588,7 +588,7 @@ Scope {
     Timer { id: unblink; interval: 130; onTriggered: pet.blink = false }
 
     // ---------- Talking ----------
-    Timer { id: hush; interval: Math.max(3800, pet.speech.length * 80);   // long lines stay up longer
+    Timer { id: hush; interval: Math.max(3800, pet.speech.length * 80) + pet.speech.length * 24;   // long lines stay up longer, plus the typing time
         onTriggered: pet.speech = "" }
 
     function greeting() {
@@ -670,8 +670,10 @@ Scope {
         opacity: pet.fadeIn ? 1 : 0
         Behavior on opacity { NumberAnimation { duration: pet.fadeIn ? 220 : 320; easing.type: Easing.InOutQuad } }
 
-        // ----- speech bubble -----
-        Rectangle {
+        // ----- speech bubble: game-style dialog box -----
+        // A rounded box with a "Buddy" name tag on its top edge; the line types out
+        // letter by letter and a small ▼ bobs in the corner once it is all there.
+        Item {
             id: bubble
             // Room the bubble may use, in stage units: it must stay inside the buddy's own
             // window (anything outside is cut off), on screen at the left edge, and (niri)
@@ -686,35 +688,110 @@ Scope {
             x: centre + nudge - width / 2
             anchors.bottom: body.top
             anchors.bottomMargin: 16
-            width: Math.min(204, room, bubbleText.implicitWidth + 28)
-            height: bubbleText.implicitHeight + 18
-            radius: 16
-            color: Qt.alpha(pet.shell.surface, 0.88)
-            border.width: 1
-            border.color: Qt.alpha(pet.shell.fg, 0.14)
+            width: Math.max(92, Math.min(204, room, sizer.implicitWidth + 26))
+            height: textBox.height + 24
+
+            // the line stays in the box while it fades out
+            property string line: ""
+            property int typed: 0
+            readonly property bool done: typed >= line.length
+            Connections {
+                target: pet
+                function onSpeechChanged() { if (pet.speech !== "") { bubble.line = pet.speech; bubble.typed = 0 } }
+            }
+            Timer {
+                interval: 24; repeat: true
+                running: pet.live && pet.speech !== "" && !bubble.done
+                onTriggered: bubble.typed = Math.min(bubble.line.length, bubble.typed + 1)
+            }
+            function esc(t) { return t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;") }
+
             opacity: pet.speech !== "" ? 1 : 0
             scale: pet.speech !== "" ? 1 : 0.7
             transformOrigin: Item.Bottom
             Behavior on opacity { NumberAnimation { duration: 180 } }
             Behavior on scale { NumberAnimation { duration: 220; easing.type: Easing.OutBack } }
 
+            readonly property color fill: Qt.alpha(pet.shell.surface, 0.94)
+            readonly property color edge: Qt.tint(pet.shell.surface, Qt.alpha(pet.shell.primary, 0.75))
+
+            // tail: only its lower half, below the box
+            Item {
+                id: tail
+                width: 18; height: 10; clip: true
+                x: Math.max(14, Math.min(parent.width - 14, parent.width / 2 - bubble.nudge)) - width / 2
+                y: parent.height - 1.5
+                Rectangle {
+                    width: 12; height: 12; rotation: 45
+                    x: (parent.width - width) / 2; y: -width / 2
+                    color: bubble.fill
+                    border.width: 1.5; border.color: bubble.edge
+                }
+            }
+            Rectangle {
+                id: box
+                width: parent.width; height: parent.height
+                radius: 10
+                color: bubble.fill
+                border.width: 1.5; border.color: bubble.edge
+            }
+            // gap in the box's bottom edge where the tail joins
+            Rectangle {
+                x: tail.x + 4; width: tail.width - 8; height: 2
+                y: parent.height - 2
+                color: bubble.fill
+            }
+            // name tag on the top edge
+            Rectangle {
+                x: 10; y: -7
+                width: tagText.implicitWidth + 14; height: 15; radius: 7.5
+                color: bubble.edge
+                Text {
+                    id: tagText
+                    anchors.centerIn: parent
+                    text: "Buddy"
+                    font.family: "Rubik"; font.pixelSize: 9; font.weight: Font.Bold
+                    font.letterSpacing: 0.6
+                    color: pet.shell.surface
+                }
+            }
+            // full line, invisible: sets the box size so it does not grow while typing
             Text {
-                id: bubbleText
-                anchors.centerIn: parent
-                width: Math.min(implicitWidth, bubble.width - 28)
-                text: pet.speech
+                id: sizer
+                visible: false
+                text: bubble.line
+                font: textBox.font
+            }
+            Text {
+                id: textBox
+                x: 13; y: 13
+                width: bubble.width - 26
+                // typed part, then the rest in see-through colour so lines wrap as they will at the end
+                textFormat: Text.StyledText
+                text: bubble.esc(bubble.line.substring(0, bubble.typed)) + "<font color=\"#00000000\">"
+                      + bubble.esc(bubble.line.substring(bubble.typed)) + "</font>"
                 wrapMode: Text.WordWrap
-                horizontalAlignment: Text.AlignHCenter
+                lineHeight: 1.05
                 font.family: "Rubik"; font.pixelSize: 13
                 color: pet.shell.fg
             }
-            Rectangle {   // little tail
-                width: 12; height: 12; rotation: 45
-                anchors.horizontalCenter: parent.horizontalCenter
-                anchors.horizontalCenterOffset: -Math.max(-(bubble.width / 2 - 20), Math.min(bubble.nudge, bubble.width / 2 - 20))
-                anchors.verticalCenter: parent.bottom
-                color: parent.color
-                z: -1
+            // "more" marker once the line is all there
+            Text {
+                id: more
+                text: "▼"
+                font.pixelSize: 7
+                color: bubble.edge
+                x: bubble.width - 14
+                y: bubble.height - 11 + bob
+                property real bob: 0
+                opacity: bubble.done ? 1 : 0
+                Behavior on opacity { NumberAnimation { duration: 150 } }
+                SequentialAnimation on bob {
+                    running: bubble.done && pet.speech !== "" && pet.live
+                    loops: Animation.Infinite
+                    NumberAnimation { to: 2; duration: 380; easing.type: Easing.InOutSine }
+                    NumberAnimation { to: 0; duration: 380; easing.type: Easing.InOutSine }
+                }
             }
         }
 
