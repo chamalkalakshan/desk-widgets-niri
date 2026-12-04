@@ -30,12 +30,53 @@ ShellRoot {
     onLeftColHChanged: coverSoon.restart()
     onRightColHChanged: coverSoon.restart()
 
+    // Runs under Hyprland (Caelestia) and under niri (Noctalia): window data,
+    // change events, colours and the lock state come from whichever is running.
+    readonly property bool niri: !!Quickshell.env("NIRI_SOCKET")
+
+    // niri: tiled windows have no screen position in its window list, so work
+    // from the column widths (the strip starts at the left edge); floating
+    // windows do have a position and are checked point by point like on Hyprland.
+    function niriCover(parts) {
+        let out, wss, wins;
+        try { out = JSON.parse(parts[0]); wss = JSON.parse(parts[1]); wins = JSON.parse(parts[2]); } catch (e) { return; }
+        const ws = wss.find(w => w.is_focused);
+        const W = out?.logical?.width;
+        if (!ws || !W) return;
+        const vis = wins.filter(w => w.workspace_id === ws.id);
+        const tiled = vis.filter(w => !w.is_floating);
+        const cols = {};
+        for (const w of tiled) cols[w.layout?.pos_in_scrolling_layout?.[0] ?? w.id] = w.layout?.tile_size?.[0] ?? 0;
+        const widths = Object.values(cols);
+        const strip = widths.reduce((a, b) => a + b, 0) + 8 * (widths.length + 1);
+        const fl = vis.filter(w => w.is_floating && w.layout?.tile_pos_in_workspace_view);
+        const under = (px, py) => fl.some(w => {
+            const p = w.layout.tile_pos_in_workspace_view, s = w.layout.tile_size;
+            return px >= p[0] && px < p[0] + s[0] && py >= p[1] && py < p[1] + s[1];
+        });
+        const covered = (x, y, w, h) => {
+            if (h <= 0 || w <= 0) return true;
+            let hit = 0;
+            for (let i = 0; i < 12; i++)
+                for (let j = 0; j < 6; j++)
+                    if (under(x + (i + 0.5) * w / 12, y + (j + 0.5) * h / 6)) hit++;
+            return hit >= 0.9 * 72;
+        };
+        const top = 40 + root.edgeMargin;   // below Noctalia's top bar
+        root.leftCovered = tiled.length > 0 || covered(root.edgeMargin, top, 320, root.leftColH);
+        root.rightCovered = strip >= W - root.edgeMargin - root.cardWidth / 2
+            || covered(W - root.edgeMargin - root.cardWidth, top, root.cardWidth, root.rightColH);
+    }
+
     Process {
         id: coverProc
-        command: ["sh", "-c", "hyprctl -j monitors; echo @@SPLIT@@; hyprctl -j clients"]
+        command: root.niri
+            ? ["sh", "-c", "niri msg -j focused-output; echo @@SPLIT@@; niri msg -j workspaces; echo @@SPLIT@@; niri msg -j windows"]
+            : ["sh", "-c", "hyprctl -j monitors; echo @@SPLIT@@; hyprctl -j clients"]
         stdout: StdioCollector {
             onStreamFinished: {
                 const parts = text.split("@@SPLIT@@");
+                if (root.niri) { root.niriCover(parts); return; }
                 let mons, wins;
                 try { mons = JSON.parse(parts[0]); wins = JSON.parse(parts[1]); } catch (e) { return; }
                 const m = mons.find(x => x.focused) ?? mons[0];
@@ -76,6 +117,18 @@ ShellRoot {
                 coverSoon.restart();
         }
     }
+    Process {   // niri's change events (window opened / closed / moved, workspace switched)
+        running: root.niri
+        command: ["niri", "msg", "-j", "event-stream"]
+        stdout: SplitParser {
+            onRead: line => {
+                if (/^\{"(Window(sChanged|OpenedOrChanged|Closed|LayoutsChanged)|Workspace(sChanged|Activated))/.test(line)) {
+                    coverSoon.restart();
+                    pet.recheck();
+                }
+            }
+        }
+    }
 
     // ---------- Settings ----------
     // Weather location: "" = adaptive (GeoClue Wi-Fi, then IP). For a fixed place on this machine only,
@@ -102,7 +155,9 @@ ShellRoot {
     readonly property color track: col("surfaceContainerHighest", "#353438")
 
     FileView {
-        path: Quickshell.env("HOME") + "/.local/state/caelestia/scheme.json"
+        // niri: Noctalia's palette, written in the same layout by ~/.local/bin/noctalia-qt-colors
+        path: Quickshell.env("HOME") + (root.niri ? "/.local/state/desk-widgets/noctalia-scheme.json"
+                                                  : "/.local/state/caelestia/scheme.json")
         watchChanges: true
         onFileChanged: reload()
         onLoaded: {
@@ -525,7 +580,8 @@ ShellRoot {
             WlrLayershell.layer: root.preview ? WlrLayer.Overlay : WlrLayer.Bottom
             WlrLayershell.namespace: "desk-widgets"
             WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
-            exclusionMode: ExclusionMode.Ignore
+            exclusionMode: root.niri ? ExclusionMode.Normal : ExclusionMode.Ignore   // niri: below Noctalia's top bar
+            exclusiveZone: 0
             color: "transparent"
             mask: Region {}          // clicks pass through to the desktop
 

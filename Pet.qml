@@ -92,13 +92,31 @@ Scope {
     property bool settled: false       // false for the first seconds, so start-up isn't taken for a wallpaper change
 
     readonly property bool idle: now - lastMove > 8000
-    readonly property bool night: { const h = new Date(now).getHours(); return h >= nightFrom || h < nightTo }
+    readonly property bool night: { const h = new Date(now).getHours(); return nightFrom <= nightTo ? (h >= nightFrom && h < nightTo) : (h >= nightFrom || h < nightTo) }
     property bool emptyWs: false       // the current workspace has no windows
+    // niri: left edge (px) of the lone floating window in the middle, -1 = no such window.
+    // While there is one the buddy keeps to the left of it (on a small screen: the left corner).
+    property real loneLeft: -1
+    onLoneLeftChanged: {
+        const m = maxLeft();
+        if (posLeft <= m) return;
+        if (shown && fadeIn && !enter.running) {      // on screen: walk over
+            walkDir = -1; walkTo = m;
+            walkMs = Math.max(800, Math.round(Math.abs(walkTo - posLeft) * 9 / 400) * 400);
+            walk.restart();
+        } else {
+            walk.stop(); posLeft = m;
+        }
+    }
     // shown = the window exists and things run; fade = what the opacity animates towards
     property bool shown: !onlyOnEmptyWorkspace
     property bool fadeIn: !onlyOnEmptyWorkspace
     property bool locked: false        // the screen is locked (the desktop shows through the lock screen)
     readonly property bool live: enabled && shown && !locked
+    // niri: stay where it is through a lock (it is hidden by the lock screen
+    // anyway) and only pause: nothing runs or redraws until the unlock. In
+    // Hyprland it still leaves, because the desktop can show through that lock screen.
+    readonly property bool stayWhenLocked: shell.niri
     property real unlockedAt: 0        // when the screen was last unlocked: the next entrance says welcome back
     function welcomeLine() {
         const h = new Date().getHours();
@@ -108,6 +126,11 @@ Scope {
     }
     onLockedChanged: {
         if (locked) {
+            if (stayWhenLocked) {
+                // frozen in place: `live` is false, so every timer and animation stops
+                speech = "";
+                return;
+            }
             // gone at once, no exit animation
             appearTimer.stop(); vanishTimer.stop(); enter.stop(); leave.stop();
             speech = "";
@@ -115,13 +138,48 @@ Scope {
         } else {
             lastMove = Date.now(); now = Date.now();
             unlockedAt = Date.now();
-            if (!onlyOnEmptyWorkspace) { awakeUntil = Date.now() + 15000; speech = welcomeLine(); hush.restart() }
-            else if (emptyWs) appearTimer.restart();
+            if (stayWhenLocked && shown) {
+                // already standing there: just wake up and say hello
+                unlockedAt = 0;
+                awakeUntil = Date.now() + 15000; speech = welcomeLine(); hush.restart(); wave();
+            } else if (!onlyOnEmptyWorkspace) { awakeUntil = Date.now() + 15000; speech = welcomeLine(); hush.restart() }
+            else if (roomy) appearTimer.restart();
         }
     }
-    onEmptyWsChanged: {
+    // ---------- Out of the way while the computer is working hard ----------
+    // Strained for ~8 s (CPU, memory, GPU power or CPU temperature high) -> says so
+    // and leaves; nothing of it runs or draws while away. Calm for ~30 s -> back.
+    readonly property bool stepAsideWhenBusy: true
+    property bool away: false
+    property bool backFromBusy: false
+    property int strainTicks: 0
+    property int calmTicks: 0
+    readonly property real gpuLoad: shell.gpuWatts >= 0 && shell.gpuWattsMax > 0 ? shell.gpuWatts / shell.gpuWattsMax : 0
+    readonly property bool strained: shell.cpu >= 0.75 || shell.ram >= 0.90 || gpuLoad >= 0.60 || shell.cpuTemp >= 85
+    readonly property bool calm: shell.cpu < 0.50 && shell.ram < 0.85 && gpuLoad < 0.40 && shell.cpuTemp < 80
+    readonly property bool roomy: emptyWs && !away     // there is room and spare power for it
+    Timer {
+        interval: 2000; repeat: true
+        running: pet.enabled && pet.stepAsideWhenBusy && !pet.locked && pet.emptyWs
+        onTriggered: {
+            if (!pet.away) {
+                pet.strainTicks = pet.strained ? pet.strainTicks + 1 : 0;
+                if (pet.strainTicks >= 4 && !stepAside.running) {
+                    const why = pet.shell.ram >= 0.90 ? "Memory's tight." : pet.shell.cpuTemp >= 85 ? "Getting hot in here."
+                              : pet.gpuLoad >= 0.60 ? "GPU's working hard." : "CPU's busy.";
+                    if (pet.shown) { pet.speech = why + " I'll step aside!"; hush.restart() }
+                    stepAside.restart();
+                }
+            } else {
+                pet.calmTicks = pet.calm ? pet.calmTicks + 1 : 0;
+                if (pet.calmTicks >= 15) { pet.calmTicks = 0; pet.strainTicks = 0; pet.backFromBusy = true; pet.away = false }
+            }
+        }
+    }
+    Timer { id: stepAside; interval: 1800; onTriggered: { pet.calmTicks = 0; pet.away = true } }
+    onRoomyChanged: {
         if (!onlyOnEmptyWorkspace) return;
-        if (emptyWs) {
+        if (roomy) {
             if (!locked) appearTimer.restart();
         } else {
             appearTimer.stop();
@@ -139,6 +197,7 @@ Scope {
             pet.speech = "";
             pet.lastMove = Date.now();
             pet.now = Date.now();
+            pet.awakeUntil = Math.max(pet.awakeUntil, pet.now + 7000);   // awake long enough to climb out and say hello
             pet.shown = true;
             pet.fadeIn = true;
             leave.stop();
@@ -298,7 +357,8 @@ Scope {
         const dist = pet.lively ? 260 + Math.random() * 380 : 140 + Math.random() * 160;
         if (posLeft + dir * dist < 20 || posLeft + dir * dist > maxLeft - 20) dir = -dir;
         walkDir = dir;
-        walkTo = Math.max(0, Math.min(maxLeft, posLeft + dir * dist));
+        walkTo = Math.max(Math.min(0, maxLeft), Math.min(maxLeft, posLeft + dir * dist));
+        if (Math.abs(walkTo - posLeft) < 30) return;      // no room to stroll (in the corner next to a lone window)
         walkMs = Math.max(1200, Math.round(Math.abs(walkTo - posLeft) * 9 / 400) * 400);
         walk.restart();
     }
@@ -313,14 +373,16 @@ Scope {
     Component.onCompleted: {
         try {
             const p = JSON.parse(store.text());
-            if (typeof p.left === "number" && typeof p.bottom === "number") { posLeft = p.left; posBottom = p.bottom }
+            if (typeof p.left === "number" && typeof p.bottom === "number") { posLeft = p.left; posBottom = p.bottom <= 0 ? groundBottom : p.bottom }
         } catch (e) {}
-        posLeft = Math.max(0, Math.min(maxLeft(), posLeft));
+        posLeft = Math.max(-40, Math.min(maxLeft(), posLeft));
     }
     // furthest right it may go (left edge of its window)
     function maxLeft() {
         const sw = Quickshell.screens[0] ? Quickshell.screens[0].width : 1920;
-        return (stayOnLeftHalf ? sw / 2 : sw) - 220 * size;
+        const usual = (stayOnLeftHalf ? sw / 2 : sw) - 220 * size;
+        // next to a lone window: its own window may overlap the lone one by 40 px (that part is empty)
+        return loneLeft >= 0 ? Math.max(-40, Math.min(usual, loneLeft - 220 * size + 40)) : usual;
     }
     function savePosition() {
         store.setText(JSON.stringify({ left: Math.round(posLeft), bottom: Math.round(posBottom) }));
@@ -349,15 +411,36 @@ Scope {
         // on battery: look less often, and not at all while asleep (hover or click wakes it)
         interval: pet.saver ? (pet.idle ? 3000 : 500) : (pet.idle ? 1000 : 120)
         running: pet.live && !(pet.saver && pet.asleep); repeat: true
-        onTriggered: if (!cursorProc.running) cursorProc.running = true
+        onTriggered: if (!pet.shell.niri && !cursorProc.running) cursorProc.running = true   // niri can't tell where the mouse is
     }
 
     // ---------- Is the current workspace empty? (from Hyprland) ----------
     Process {
         id: wsProc
-        command: ["hyprctl", "--batch", "-j", "activeworkspace ; locked"]
+        command: pet.shell.niri
+            ? ["sh", "-c", "niri msg -j workspaces; echo @@SPLIT@@; niri msg -j windows"]
+            : ["hyprctl", "--batch", "-j", "activeworkspace ; locked"]
         stdout: StdioCollector {
             onStreamFinished: {
+                if (pet.shell.niri) {
+                    try {
+                        const parts = text.split("@@SPLIT@@");
+                        const ws = JSON.parse(parts[0]).find(w => w.is_focused);
+                        // "empty" also when the only window is a floating one (the
+                        // lone window in the middle): the buddy stays next to it
+                        const mine = ws ? JSON.parse(parts[1]).filter(w => w.workspace_id === ws.id) : null;
+                        if (mine) pet.emptyWs = mine.length === 0 || (mine.length === 1 && mine[0].is_floating);
+                        if (mine && mine.length === 1 && mine[0].is_floating) {
+                            const sw = Quickshell.screens[0] ? Quickshell.screens[0].width : 1920;
+                            const lay = mine[0].layout || {};
+                            const pos = lay.tile_pos_in_workspace_view;
+                            pet.loneLeft = pos ? Math.max(0, pos[0]) : Math.max(0, (sw - (lay.window_size ? lay.window_size[0] : sw / 2)) / 2);
+                        } else if (mine) {
+                            pet.loneLeft = -1;
+                        }
+                    } catch (e) {}
+                    return;
+                }
                 const w = text.match(/"windows":\s*(\d+)/);
                 if (w) pet.emptyWs = +w[1] === 0;
                 const l = text.match(/"locked":\s*(true|false)/);
@@ -368,7 +451,7 @@ Scope {
     // ---------- Is the screen locked? (told by Hyprland the moment it happens) ----------
     Process {
         command: [Quickshell.shellPath("helpers/lock-notify")]
-        running: pet.enabled
+        running: pet.enabled && !pet.shell.niri
         stdout: SplitParser {
             onRead: line => {
                 if (line === "locked") pet.locked = true;
@@ -382,6 +465,16 @@ Scope {
         interval: 6000; running: pet.enabled; repeat: true; triggeredOnStart: true
         onTriggered: if (!wsProc.running) wsProc.running = true
     }
+    // niri: Noctalia's lock / unlock hooks write "locked" or "unlocked" into this file
+    FileView {
+        id: lockFile
+        path: pet.shell.niri ? Quickshell.env("HOME") + "/.local/state/desk-widgets/lock-state" : ""
+        watchChanges: true
+        printErrors: false
+        onFileChanged: reload()
+        onLoaded: pet.locked = text().trim() === "locked"
+    }
+    function recheck() { wsSoon.restart() }
     Timer { id: wsSoon; interval: 150; onTriggered: if (!wsProc.running) wsProc.running = true; else wsSoon.restart() }
     Connections {
         target: Hyprland
@@ -444,7 +537,7 @@ Scope {
     // ---------- Window ----------
     PanelWindow {
         id: win
-        visible: pet.live
+        visible: pet.enabled && pet.shown && (!pet.locked || pet.stayWhenLocked)
         screen: Quickshell.screens[0]
 
         WlrLayershell.layer: pet.shell.preview ? WlrLayer.Overlay : WlrLayer.Bottom
@@ -475,8 +568,8 @@ Scope {
         readonly property real dy: pet.cursorY - faceY
         readonly property real dist: Math.max(1, Math.sqrt(dx * dx + dy * dy))
         readonly property real reach: pet.cursorX < 0 ? 0 : Math.min(1, dist / 160)
-        readonly property real lookX: pet.lookForce ? pet.lookO : pet.mood === "sad" || !pet.watching ? 0 : dx / dist * reach
-        readonly property real lookY: pet.lookForce ? -0.15 : pet.mood === "sad" ? 0.8 : !pet.watching ? 0 : dy / dist * reach
+        readonly property real lookX: pet.lookForce ? pet.lookO : walk.running ? pet.walkDir * 0.8 : pet.atWork ? 0 : pet.mood === "sad" || !pet.watching ? 0 : dx / dist * reach
+        readonly property real lookY: pet.lookForce ? -0.15 : pet.atWork ? 0.9 : pet.mood === "sad" ? 0.8 : !pet.watching ? 0 : dy / dist * reach
 
         Item {
         id: stage
@@ -490,6 +583,9 @@ Scope {
         Rectangle {
             id: bubble
             anchors.horizontalCenter: body.horizontalCenter
+            // near the left screen edge the window hangs off the screen: slide the bubble back into view
+            readonly property real nudge: Math.max(0, -pet.posLeft / pet.size + 6 - (body.x + body.width / 2 - width / 2))
+            anchors.horizontalCenterOffset: nudge
             anchors.bottom: body.top
             anchors.bottomMargin: 16
             width: Math.min(204, bubbleText.implicitWidth + 28)
@@ -517,6 +613,7 @@ Scope {
             Rectangle {   // little tail
                 width: 12; height: 12; rotation: 45
                 anchors.horizontalCenter: parent.horizontalCenter
+                anchors.horizontalCenterOffset: -Math.min(bubble.nudge, bubble.width / 2 - 20)
                 anchors.verticalCenter: parent.bottom
                 color: parent.color
                 z: -1
@@ -555,21 +652,24 @@ Scope {
             // --- entrance: pops up out of the ground, wobbles, hops, sparkles and says hi ---
             SequentialAnimation {
                 id: enter
-                ScriptAction { script: { bodySquash.xScale = 0; bodySquash.yScale = 0; bodyRot.angle = 0; bodyShift.y = 0 } }
+                ScriptAction { script: { pet.sink = 104; bodySquash.xScale = 1; bodySquash.yScale = 1; bodyRot.angle = 0; bodyShift.y = 0 } }
                 PauseAnimation { duration: 120 }
-                ParallelAnimation {
-                    NumberAnimation { target: bodySquash; property: "yScale"; from: 0; to: 1; duration: 520; easing.type: Easing.OutBack; easing.overshoot: 2.6 }
-                    NumberAnimation { target: bodySquash; property: "xScale"; from: 0.35; to: 1; duration: 520; easing.type: Easing.OutBack; easing.overshoot: 1.4 }
-                }
+                // peeks over the edge, has a look, then climbs out
+                NumberAnimation { target: pet; property: "sink"; to: 40; duration: 380; easing.type: Easing.OutBack }
+                PauseAnimation { duration: 1000 }
+                NumberAnimation { target: pet; property: "sink"; to: 0; duration: 440; easing.type: Easing.OutBack; easing.overshoot: 2.2 }
                 ScriptAction {
                     script: {
                         const hi = ["Hi!", "Peekaboo!", "I'm back!", "Hello again!", "Ta-da!", "Miss me?"];
                         const back = Date.now() - pet.unlockedAt < 20000;   // just unlocked
                         pet.unlockedAt = 0;
-                        pet.speech = back ? pet.welcomeLine() : hi[Math.floor(Math.random() * hi.length)];
+                        pet.speech = back ? pet.welcomeLine() : pet.backFromBusy ? "Phew! All calm again."
+                                   : hi[Math.floor(Math.random() * hi.length)];
+                        pet.backFromBusy = false;
                         hush.restart();
                         pet.burstGlyph = "✦";
                         burstAnim.restart();
+                        pet.wave();
                     }
                 }
                 ParallelAnimation {
