@@ -260,11 +260,11 @@ Scope {
         if (!sleepInCorner || !shown || !fadeIn || locked) return;
         const far = posLeft - bedLeft;
         if (Math.abs(far) < 12 && Math.abs(posBottom - groundBottom) < 4) return;
-        if (speech === "") { speech = "*yawn* Bedtime..."; hush.restart() }
         walkDir = far > 0 ? -1 : 1; walkTo = bedLeft;
         walkMs = Math.max(800, Math.round(Math.abs(far) * 9 / 400) * 400);
         bedDrop.restart();
         walk.restart();
+        if (speech === "") { speech = "*yawn* Bedtime..."; hush.restart() }   // after the walk starts: box sized for the bed
         bedWalk = true;     // after the restart: a walk that was already running stops first, and that clears it
     }
     NumberAnimation { id: bedDrop; target: pet; property: "posBottom"; to: pet.groundBottom; duration: 600; easing.type: Easing.InOutQuad }
@@ -689,12 +689,27 @@ Scope {
             // centred on the buddy: as wide as the nearer side allows (more lines when tight);
             // only a box narrower than 92 would have to slide sideways instead
             readonly property real room: Math.max(92, 2 * Math.min(centre - roomLeft, roomRight - centre))
+            // the same for a given window position (used to size the box once per line)
+            function roomAt(pl) {
+                const l = Math.max(4, -pl / pet.size + 6);
+                const r = pet.loneLeft < 0 ? 216 : Math.min(216, (pet.loneLeft - 14 - pl) / pet.size);
+                return Math.max(92, 2 * Math.min(centre - l, r - centre));
+            }
+            // Width is fixed when a line starts and kept until the next one, so the box never
+            // resizes or re-wraps while the buddy moves. If it is walking, it is sized for
+            // the tighter of here and where it is going (e.g. its bed at the screen edge).
+            property real boxWidth: 92
+            function fit() {
+                let r = roomAt(pet.posLeft);
+                if (walk.running) r = Math.min(r, roomAt(pet.walkTo));
+                boxWidth = Math.max(92, Math.min(204, r, sizer.implicitWidth + 26));
+            }
             // horizontal shift from the buddy's centre, keeping the bubble inside the room
             readonly property real nudge: Math.max(roomLeft + width / 2, Math.min(roomRight - width / 2, centre)) - centre
             x: centre + nudge - width / 2
             anchors.bottom: body.top
             anchors.bottomMargin: 16
-            width: Math.max(92, Math.min(204, room, sizer.implicitWidth + 26))
+            width: boxWidth
             height: textBox.height + 24
 
             // the line stays in the box while it fades out
@@ -703,7 +718,7 @@ Scope {
             readonly property bool done: typed >= line.length
             Connections {
                 target: pet
-                function onSpeechChanged() { if (pet.speech !== "") { bubble.line = pet.speech; bubble.typed = 0 } }
+                function onSpeechChanged() { if (pet.speech !== "") { bubble.line = pet.speech; bubble.typed = 0; bubble.fit() } }
             }
             Timer {
                 interval: 24; repeat: true
