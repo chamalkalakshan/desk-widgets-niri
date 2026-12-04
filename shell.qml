@@ -322,7 +322,12 @@ ShellRoot {
     function gb(bytes) { return (bytes / 1073741824).toFixed(0) }
 
     // ---------- Battery ----------
-    readonly property string batPath: "/sys/class/power_supply/BAT1/"
+    property string batPath: ""        // found at start; stays "" on a machine with no battery (card hidden)
+    Process {
+        running: true
+        command: ["sh", "-c", "for b in /sys/class/power_supply/BAT*; do [ -e $b/capacity ] && echo $b/ && break; done"]
+        stdout: StdioCollector { onStreamFinished: { root.batPath = text.trim(); batTimer.restart() } }
+    }
     property int batPct: 0
     property string batStatus: ""
     property real batWatts: 0
@@ -330,16 +335,17 @@ ShellRoot {
     property int batHealth: 0
     property int batLimit: 100
 
-    FileView { id: fCap; path: root.batPath + "capacity"; blockLoading: true }
-    FileView { id: fStat; path: root.batPath + "status"; blockLoading: true }
-    FileView { id: fEnow; path: root.batPath + "energy_now"; blockLoading: true }
-    FileView { id: fEfull; path: root.batPath + "energy_full"; blockLoading: true }
-    FileView { id: fEdesign; path: root.batPath + "energy_full_design"; blockLoading: true }
-    FileView { id: fPow; path: root.batPath + "power_now"; blockLoading: true }
-    FileView { id: fLimit; path: root.batPath + "charge_control_end_threshold"; blockLoading: true; printErrors: false }
+    FileView { id: fCap; path: root.batPath ? root.batPath + "capacity" : ""; blockLoading: true; printErrors: false }
+    FileView { id: fStat; path: root.batPath ? root.batPath + "status" : ""; blockLoading: true; printErrors: false }
+    FileView { id: fEnow; path: root.batPath ? root.batPath + "energy_now" : ""; blockLoading: true; printErrors: false }
+    FileView { id: fEfull; path: root.batPath ? root.batPath + "energy_full" : ""; blockLoading: true; printErrors: false }
+    FileView { id: fEdesign; path: root.batPath ? root.batPath + "energy_full_design" : ""; blockLoading: true; printErrors: false }
+    FileView { id: fPow; path: root.batPath ? root.batPath + "power_now" : ""; blockLoading: true; printErrors: false }
+    FileView { id: fLimit; path: root.batPath ? root.batPath + "charge_control_end_threshold" : ""; blockLoading: true; printErrors: false }
 
     Timer {
-        interval: 5000; running: true; repeat: true; triggeredOnStart: true
+        id: batTimer
+        interval: 5000; running: root.batPath !== "" && root.awake; repeat: true; triggeredOnStart: true
         onTriggered: {
             for (const f of [fCap, fStat, fEnow, fEfull, fEdesign, fPow, fLimit]) f.reload();
             const n = s => parseFloat(s.text().trim());
@@ -682,6 +688,7 @@ ShellRoot {
                 // ===== Battery =====
                 Card {
                     id: batCard
+                    visible: root.batPath !== ""
                     Layout.preferredHeight: batCol.implicitHeight + 44
                     readonly property bool charging: root.batStatus === "Charging"
                     readonly property color batColor: root.batPct <= 15 && !charging ? root.col("error", "#ffb4ab") : root.primary
