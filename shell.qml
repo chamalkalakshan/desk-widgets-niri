@@ -454,8 +454,65 @@ ShellRoot {
         return b.toFixed(0) + " B/s";
     }
 
+    // ---------- Homelab (one "ssh homelab" call every 30 s) ----------
+    // Only on machines whose ~/.ssh/config has "Host homelab" (so the laptop,
+    // without it, shows no card). Uses the shared ssh connection from that config.
+    FileView { id: sshConfig; path: Quickshell.env("HOME") + "/.ssh/config"; blockLoading: true; printErrors: false }
+    readonly property bool hlEnabled: /^\s*Host\s+(.*\s)?homelab(\s|$)/m.test(sshConfig.text())
+    property bool hlChecked: false
+    property bool hlOnline: false
+    property real hlUptime: 0
+    property real hlLoad: 0
+    property real hlRamUsed: 0
+    property real hlRamTotal: 1
+    property real hlDiskUsed: 0
+    property real hlDiskSize: 1
+    property var hlContainers: []
+    readonly property int hlRunning: hlContainers.filter(c => c.state === "running").length
+
+    Process {
+        id: hlProc
+        command: ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5", "homelab",
+            "cut -d' ' -f1 /proc/uptime; cut -d' ' -f1 /proc/loadavg; nproc; " +
+            "free -b | awk '/^Mem:/{print $3, $2}'; df -B1 --output=used,size / | tail -1; " +
+            "docker ps -a --format '{{.Names}}|{{.State}}|{{.Status}}'"]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                root.hlChecked = true;
+                const l = text.trim().split("\n");
+                const up = parseFloat(l[0]), load = parseFloat(l[1]), cores = parseInt(l[2]);
+                const mem = (l[3] || "").trim().split(/\s+/).map(Number);
+                const disk = (l[4] || "").trim().split(/\s+/).map(Number);
+                if (l.length < 5 || isNaN(up) || isNaN(load) || !(cores > 0) || mem.length < 2 || disk.length < 2) {
+                    root.hlOnline = false;
+                    return;
+                }
+                root.hlOnline = true;
+                root.hlUptime = up;
+                root.hlLoad = load / cores;
+                root.hlRamUsed = mem[0]; root.hlRamTotal = mem[1] || 1;
+                root.hlDiskUsed = disk[0]; root.hlDiskSize = disk[1] || 1;
+                const order = { running: 0, restarting: 1, exited: 2, dead: 2, paused: 3, created: 4 };
+                root.hlContainers = l.slice(5).filter(x => x.includes("|")).map(x => {
+                    const [name, state, status] = x.split("|");
+                    const bad = state === "exited" || state === "dead" || state === "restarting" || /unhealthy/.test(status);
+                    return { name, state, status, bad };
+                }).sort((a, b) => (order[a.state] ?? 5) - (order[b.state] ?? 5) || a.name.localeCompare(b.name));
+            }
+        }
+    }
+    Timer {
+        interval: 30000; running: root.hlEnabled && root.awake; repeat: true; triggeredOnStart: true
+        onTriggered: if (!hlProc.running) hlProc.running = true
+    }
+
+    function upTime(s) {
+        const d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60);
+        return d > 0 ? d + "d " + h + "h" : h > 0 ? h + "h " + m + "m" : m + "m";
+    }
+
     // ---------- Desktop buddy (Pet.qml) ----------
-    Pet { shell: root }
+    Pet { id: pet; shell: root }
 
     // ---------- Window ----------
     Variants {
@@ -862,6 +919,93 @@ ShellRoot {
                                 spacing: 4
                                 Text { text: "arrow_upward"; font.family: "Material Symbols Rounded"; font.pixelSize: 16; color: root.tertiary }
                                 Text { text: root.speed(root.txRate); font.family: "Rubik"; font.pixelSize: 14; font.weight: Font.Medium; color: root.fg }
+                            }
+                        }
+                    }
+                }
+
+                // ===== Homelab =====
+                Card {
+                    visible: root.hlEnabled && root.hlChecked
+                    Layout.preferredHeight: hlCol.implicitHeight + 44
+
+                    ColumnLayout {
+                        id: hlCol
+                        anchors { left: parent.left; right: parent.right; top: parent.top; margins: 22 }
+                        spacing: 12
+
+                        RowLayout {
+                            Layout.fillWidth: true
+                            Text { text: "dns"; font.family: "Material Symbols Rounded"; font.pixelSize: 16; color: root.primary }
+                            Text { text: "HOMELAB"; font.family: "Rubik"; font.pixelSize: 12; font.weight: Font.Medium; font.letterSpacing: 2; color: root.fgDim }
+                            Item { Layout.fillWidth: true }
+                            Text {
+                                text: root.hlOnline ? root.hlRunning + " / " + root.hlContainers.length + " running" : ""
+                                font.family: "Rubik"; font.pixelSize: 12; font.letterSpacing: 1; color: root.fgDim
+                            }
+                        }
+
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: 10
+                            Rectangle {
+                                implicitWidth: 10; implicitHeight: 10; radius: 5
+                                color: root.hlOnline ? root.primary : root.col("error", "#ffb4ab")
+                            }
+                            Text {
+                                text: root.hlOnline ? "Online" : "Offline"
+                                font.family: "Rubik"; font.pixelSize: 22; font.weight: Font.Medium; color: root.fg
+                            }
+                            Item { Layout.fillWidth: true }
+                            Stat { visible: root.hlOnline; icon: "schedule"; label: "up " + root.upTime(root.hlUptime) }
+                        }
+
+                        Meter {
+                            visible: root.hlOnline; icon: "memory"; label: "Load"
+                            value: root.hlLoad; detail: Math.round(root.hlLoad * 100) + "%"; accent: root.primary
+                        }
+                        Meter {
+                            visible: root.hlOnline; icon: "memory_alt"; label: "RAM"
+                            value: root.hlRamUsed / root.hlRamTotal
+                            detail: (root.hlRamUsed / 1073741824).toFixed(1) + " / " + (root.hlRamTotal / 1073741824).toFixed(1) + " GB"; accent: root.tertiary
+                        }
+                        Meter {
+                            visible: root.hlOnline; icon: "hard_drive"; label: "Disk"
+                            value: root.hlDiskUsed / root.hlDiskSize
+                            detail: root.gb(root.hlDiskUsed) + " / " + root.gb(root.hlDiskSize) + " GB"; accent: root.secondary
+                        }
+
+                        // Containers: dot = running (accent), problem (red), never started / paused (dim)
+                        Flow {
+                            visible: root.hlOnline && root.hlContainers.length > 0
+                            Layout.fillWidth: true
+                            Layout.topMargin: 2
+                            spacing: 6
+                            Repeater {
+                                model: root.hlContainers
+                                Rectangle {
+                                    required property var modelData
+                                    implicitWidth: chipRow.implicitWidth + 18
+                                    implicitHeight: 26
+                                    radius: 13
+                                    color: modelData.bad ? Qt.alpha(root.col("error", "#ffb4ab"), 0.15) : Qt.alpha(root.fg, 0.06)
+                                    Row {
+                                        id: chipRow
+                                        anchors.centerIn: parent
+                                        spacing: 6
+                                        Rectangle {
+                                            anchors.verticalCenter: parent.verticalCenter
+                                            width: 7; height: 7; radius: 3.5
+                                            color: modelData.bad ? root.col("error", "#ffb4ab")
+                                                 : modelData.state === "running" ? root.primary : Qt.alpha(root.fg, 0.3)
+                                        }
+                                        Text {
+                                            text: modelData.name
+                                            font.family: "Rubik"; font.pixelSize: 12
+                                            color: modelData.state === "running" || modelData.bad ? root.fg : root.fgDim
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
