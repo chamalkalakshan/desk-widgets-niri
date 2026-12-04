@@ -33,6 +33,10 @@ runs on Hyprland with Caelestia as before; niri is detected at start.
 
 ### The buddy (`Pet.qml`)
 
+| | |
+|---|---|
+| ![The buddy saying a line in its dialog box](docs/buddy-talking.png) | ![The buddy waving hello](docs/buddy-hello.png) |
+
 A small creature that lives on an empty workspace, or beside a lone floating window.
 
 - **It talks** in a little game-style dialog box that types each line out. It never repeats a line
