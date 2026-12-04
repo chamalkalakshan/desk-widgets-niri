@@ -28,6 +28,12 @@ Scope {
     id: pet
 
     required property var shell          // the ShellRoot: colours, cpuTemp, cpu, batPct, batStatus, preview
+    // Which desktop: the host sets `niri` or `kde` to true; anything else is taken as Hyprland.
+    readonly property bool onNiri: shell.niri === true
+    readonly property bool onKde: shell.kde === true
+    readonly property bool onHypr: !onNiri && !onKde
+    // Where it keeps its memory (position, lines said, lock state); the host may set `stateDir`.
+    readonly property string stateDir: shell.stateDir ? shell.stateDir : Quickshell.env("HOME") + "/.local/state/desk-widgets"
 
     // ---------- Settings ----------
     readonly property bool enabled: true
@@ -40,8 +46,8 @@ Scope {
     readonly property real appearDelaySec: 2.5      // wait this long on an empty workspace before popping up
     readonly property bool stayOnLeftHalf: true     // never cross the middle of the screen
     // where it stands unless dragged: its feet right on the bottom edge of the screen.
-    // niri: the screen edge itself; Hyprland: on Caelestia's bottom screen border
-    readonly property real groundBottom: shell.niri ? -15 : -4
+    // niri: the screen edge itself; Hyprland: on Caelestia's bottom screen border; KDE: on the panel
+    readonly property real groundBottom: onNiri ? -15 : -4
     readonly property bool batteryAware: true       // calm down while running on battery
     readonly property int trickEverySecBattery: 30  // tricks in calm mode: balanced profile, or on battery (plus up to 15 s)
     readonly property int sleepAfterIdleMinBattery: 15
@@ -132,7 +138,7 @@ Scope {
     // niri: stay where it is through a lock (it is hidden by the lock screen
     // anyway) and only pause: nothing runs or redraws until the unlock. In
     // Hyprland it still leaves, because the desktop can show through that lock screen.
-    readonly property bool stayWhenLocked: shell.niri
+    readonly property bool stayWhenLocked: onNiri || onKde
     property real unlockedAt: 0        // when the screen was last unlocked: the next entrance says welcome back
     function welcomeLine() {
         const h = new Date().getHours();
@@ -387,7 +393,7 @@ Scope {
     property var recent: []
     FileView {
         id: saidStore
-        path: Quickshell.env("HOME") + "/.local/state/desk-widgets/pet-said.json"
+        path: pet.stateDir + "/pet-said.json"
         blockLoading: true
         printErrors: false
     }
@@ -464,7 +470,7 @@ Scope {
     // ---------- Remembered position ----------
     FileView {
         id: store
-        path: Quickshell.env("HOME") + "/.local/state/desk-widgets/pet.json"
+        path: pet.stateDir + "/pet.json"
         blockLoading: true
         printErrors: false
     }
@@ -513,19 +519,19 @@ Scope {
         // look often while the mouse is moving, rarely when it is still
         // on battery: look less often, and not at all while asleep (hover or click wakes it)
         interval: pet.saver ? (pet.idle ? 3000 : 500) : (pet.idle ? 1000 : 120)
-        running: pet.live && !pet.shell.niri && !(pet.saver && pet.asleep); repeat: true   // niri can't tell where the mouse is: off there
+        running: pet.live && pet.onHypr && !(pet.saver && pet.asleep); repeat: true   // only Hyprland tells where the mouse is
         onTriggered: if (!cursorProc.running) cursorProc.running = true
     }
 
     // ---------- Is the current workspace empty? (from Hyprland) ----------
     Process {
         id: wsProc
-        command: pet.shell.niri
+        command: pet.onNiri
             ? ["sh", "-c", "niri msg -j workspaces; echo @@SPLIT@@; niri msg -j windows"]
             : ["hyprctl", "--batch", "-j", "activeworkspace ; locked"]
         stdout: StdioCollector {
             onStreamFinished: {
-                if (pet.shell.niri) {
+                if (pet.onNiri) {
                     try {
                         const parts = text.split("@@SPLIT@@");
                         const ws = JSON.parse(parts[0]).find(w => w.is_focused);
@@ -554,7 +560,7 @@ Scope {
     // ---------- Is the screen locked? (told by Hyprland the moment it happens) ----------
     Process {
         command: [Quickshell.shellPath("helpers/lock-notify")]
-        running: pet.enabled && !pet.shell.niri
+        running: pet.enabled && pet.onHypr
         stdout: SplitParser {
             onRead: line => {
                 if (line === "locked") pet.locked = true;
@@ -565,17 +571,37 @@ Scope {
     }
     Timer {
         // Hyprland tells us when something changes (below); this is only a slow safety net
-        interval: 20000; running: pet.enabled; repeat: true; triggeredOnStart: true
+        interval: 20000; running: pet.enabled && !pet.onKde; repeat: true; triggeredOnStart: true   // KDE: told by KWin (below)
         onTriggered: if (!wsProc.running) wsProc.running = true
     }
     // niri: Noctalia's lock / unlock hooks write "locked" or "unlocked" into this file
     FileView {
         id: lockFile
-        path: pet.shell.niri ? Quickshell.env("HOME") + "/.local/state/desk-widgets/lock-state" : ""
+        path: pet.onNiri ? pet.stateDir + "/lock-state" : ""
         watchChanges: true
         printErrors: false
         onFileChanged: reload()
         onLoaded: pet.locked = text().trim() === "locked"
+    }
+    // KDE Plasma: helpers/kwin-watch loads a small KWin script (helpers/kwin/desk-buddy.js)
+    // and prints one JSON line per change: {"empty", "loneLeft"} for the current desktop and
+    // {"locked"} from the screen saver. It also writes KDE's colours for the host shell.
+    property bool kwOk: true
+    Timer { id: kwBack; interval: 5000; onTriggered: pet.kwOk = true }
+    Process {
+        running: pet.enabled && pet.onKde && pet.kwOk
+        command: ["python3", Quickshell.shellPath("helpers/kwin-watch")]
+        onExited: { pet.kwOk = false; kwBack.restart() }
+        stdout: SplitParser {
+            onRead: line => {
+                try {
+                    const m = JSON.parse(line);
+                    if (typeof m.empty === "boolean") pet.emptyWs = m.empty;
+                    if (typeof m.loneLeft === "number") pet.loneLeft = m.loneLeft;
+                    if (typeof m.locked === "boolean") pet.locked = m.locked;
+                } catch (e) {}
+            }
+        }
     }
     function recheck() { wsSoon.restart() }
     Timer { id: wsSoon; interval: 150; onTriggered: if (!wsProc.running) wsProc.running = true; else wsSoon.restart() }
@@ -648,7 +674,7 @@ Scope {
         WlrLayershell.layer: pet.shell.preview ? WlrLayer.Overlay : WlrLayer.Bottom
         WlrLayershell.namespace: "desk-pet"
         WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
-        exclusionMode: ExclusionMode.Ignore
+        exclusionMode: pet.onKde ? ExclusionMode.Normal : ExclusionMode.Ignore   // KDE: stand on the panel, not behind it
         color: "transparent"
         mask: Region { item: hitBox }    // only the creature takes clicks, the rest passes through
 
