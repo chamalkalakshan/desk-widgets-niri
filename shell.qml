@@ -107,7 +107,7 @@ ShellRoot {
     }
     Timer { id: coverSoon; interval: 150; onTriggered: if (!coverProc.running) coverProc.running = true; else coverSoon.restart() }
     Timer {   // safety net (e.g. a floating window resized by hand sends no event)
-        interval: 5000; running: true; repeat: true; triggeredOnStart: true
+        interval: 20000; running: true; repeat: true; triggeredOnStart: true   // events do the real work
         onTriggered: if (!coverProc.running) coverProc.running = true
     }
     Connections {

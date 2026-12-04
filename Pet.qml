@@ -565,7 +565,7 @@ Scope {
     }
     Timer {
         // Hyprland tells us when something changes (below); this is only a slow safety net
-        interval: 6000; running: pet.enabled; repeat: true; triggeredOnStart: true
+        interval: 20000; running: pet.enabled; repeat: true; triggeredOnStart: true
         onTriggered: if (!wsProc.running) wsProc.running = true
     }
     // niri: Noctalia's lock / unlock hooks write "locked" or "unlocked" into this file
