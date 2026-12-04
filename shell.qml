@@ -117,11 +117,32 @@ ShellRoot {
                 coverSoon.restart();
         }
     }
+    property var niriWinKeys: ({})   // window id -> "workspace|floating", to skip title-only changes
+    // Long-running helpers come back if they stop (exit, crash): their `running` binding
+    // includes an "ok" flag that drops on exit and is raised again a little later
+    // (quickly if it had been running a while, after a minute if it died straight away,
+    // e.g. no nvidia-smi on this machine).
+    property bool evOk: true
+    property real evStarted: 0
+    Timer { id: evBack; onTriggered: root.evOk = true }
     Process {   // niri's change events (window opened / closed / moved, workspace switched)
-        running: root.niri
+        running: root.niri && root.evOk
+        onStarted: root.evStarted = Date.now()
+        onExited: { root.evOk = false; evBack.interval = Date.now() - root.evStarted > 30000 ? 2000 : 60000; evBack.restart(); coverSoon.restart(); pet.recheck() }
         command: ["niri", "msg", "-j", "event-stream"]
         stdout: SplitParser {
             onRead: line => {
+                // A window "changed" is usually only its title (a terminal updates it all the
+                // time): skip those, only a new window or a move to another workspace or
+                // between floating and tiling matters here.
+                if (line.startsWith('{"WindowOpenedOrChanged"')) {
+                    try {
+                        const w = JSON.parse(line).WindowOpenedOrChanged.window;
+                        const k = w.workspace_id + "|" + w.is_floating;
+                        if (root.niriWinKeys[w.id] === k) return;
+                        root.niriWinKeys[w.id] = k;
+                    } catch (e) {}
+                }
                 if (/^\{"(Window(sChanged|OpenedOrChanged|Closed|LayoutsChanged)|Workspace(sChanged|Activated))/.test(line)) {
                     coverSoon.restart();
                     pet.recheck();
