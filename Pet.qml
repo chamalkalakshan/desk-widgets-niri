@@ -1321,8 +1321,10 @@ Scope {
                     y: -index * 11
                     opacity: 0.8
                     SequentialAnimation {
-                        running: pet.asleep && !pet.saver
+                        // floats up for the first 20 s of a nap, then the z's just stay (no redraws)
+                        running: pet.asleep && !pet.saver && pet.zzzFresh
                         loops: Animation.Infinite
+                        onRunningChanged: if (!running) { zed.y = -zed.index * 11; zed.opacity = 0.8 }
                         PauseAnimation { duration: zed.index * 450 }
                         ParallelAnimation {
                             NumberAnimation { target: zed; property: "y"; from: 6 - zed.index * 12; to: -14 - zed.index * 12; duration: 1800 }
