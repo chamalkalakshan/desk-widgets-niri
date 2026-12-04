@@ -170,12 +170,29 @@ ShellRoot {
         }
     }
 
+    // ---------- GPU power (Nvidia only; the row is hidden where there is no nvidia-smi) ----------
+    property real gpuWatts: -1         // -1 = unknown
+    property real gpuWattsMax: 250
+    Process {
+        running: root.awake   // stopped while paused, started again on wake
+        // one long-running nvidia-smi that prints a line every 2 s
+        command: ["sh", "-c", "command -v nvidia-smi >/dev/null && exec nvidia-smi --query-gpu=power.draw,power.limit --format=csv,noheader,nounits -l 2"]
+        stdout: SplitParser {
+            onRead: line => {
+                const p = line.split(",").map(parseFloat);
+                if (isNaN(p[0])) return;
+                root.gpuWatts = p[0];
+                if (p[1] > 0) root.gpuWattsMax = p[1];
+            }
+        }
+    }
+
     // ---------- Disks ----------
     property var disks: []   // [{ name, used, size }]
 
     Process {
         id: dfProc
-        command: ["df", "-B1", "--output=target,used,size", "/", "/data"]
+        command: ["sh", "-c", "df -B1 --output=target,used,size / /data 2>/dev/null"]   // a missing /data is skipped
         stdout: StdioCollector {
             onStreamFinished: {
                 const out = [];
@@ -640,6 +657,7 @@ ShellRoot {
 
                         Meter { icon: "memory"; label: "CPU"; value: root.cpu; detail: Math.round(root.cpu * 100) + "%"; accent: root.primary }
                         Meter { visible: root.cpuTemp > 0; icon: "device_thermostat"; label: "CPU temp"; value: root.cpuTemp / 100; detail: Math.round(root.cpuTemp) + " °C"; accent: root.tempColor }
+                        Meter { visible: root.gpuWatts >= 0; icon: "bolt"; label: "GPU power"; value: root.gpuWatts / root.gpuWattsMax; detail: Math.round(root.gpuWatts) + " / " + Math.round(root.gpuWattsMax) + " W"; accent: root.primary }
                         Meter { icon: "memory_alt"; label: "RAM"; value: root.ram; detail: root.ramUsedGb.toFixed(1) + " / " + root.ramTotalGb.toFixed(0) + " GB"; accent: root.tertiary }
                         Repeater {
                             model: root.disks
