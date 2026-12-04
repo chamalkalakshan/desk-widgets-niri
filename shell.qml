@@ -262,7 +262,8 @@ ShellRoot {
 
     Process {
         id: geoProc
-        command: ["/usr/lib/geoclue-2.0/demos/where-am-i", "-t", "15", "-a", "8"]
+        // through sh, so a machine without GeoClue gets an exit code (and the IP fallback) instead of a failed start
+        command: ["sh", "-c", "exec /usr/lib/geoclue-2.0/demos/where-am-i -t 15 -a 8"]
         stdout: StdioCollector {
             onStreamFinished: {
                 // use the last (most accurate) location reported
