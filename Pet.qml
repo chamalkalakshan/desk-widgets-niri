@@ -89,7 +89,7 @@ Scope {
     property bool hovered: false
     property bool dragging: false
     property bool blink: false
-    property int lineIndex: 0
+    property string lastKind: ""
     property string speech: ""
     // tricks
     property real burst: 0             // 0..1, drives the little symbols that fly out
@@ -131,7 +131,7 @@ Scope {
         const h = new Date().getHours();
         const lines = ["Welcome back!", "You're back!", "I kept watch!", "Missed you!", "Unlocked! Hi!",
                        h < 12 ? "Good morning!" : h < 18 ? "Good afternoon!" : "Good evening!"];
-        return lines[Math.floor(Math.random() * lines.length)];
+        return pick(lines);
     }
     onLockedChanged: {
         if (locked) {
@@ -368,12 +368,34 @@ Scope {
         "RTFM? I am the M. Read me.",
         "Arch users don't nap. They just wait for mirrors."
     ]
-    property string lastLine: ""
-    function pick(lines) {
+    // Lines said lately, oldest first; kept in a file so hiding, coming back or a
+    // restart doesn't bring the same line again soon.
+    readonly property int recentMax: 70
+    property var recent: []
+    FileView {
+        id: saidStore
+        path: Quickshell.env("HOME") + "/.local/state/desk-widgets/pet-said.json"
+        blockLoading: true
+        printErrors: false
+    }
+    // a random line not said lately; if every one was, the one said longest ago
+    function pick(lines, remember) {
+        const fresh = lines.filter(l => recent.indexOf(l) < 0);
         let l;
-        do { l = lines[Math.floor(Math.random() * lines.length)] } while (l === lastLine && lines.length > 1);
-        lastLine = l;
+        if (fresh.length > 0) {
+            l = fresh[Math.floor(Math.random() * fresh.length)];
+        } else {
+            l = lines[0];
+            for (const c of lines) if (recent.indexOf(c) < recent.indexOf(l)) l = c;
+        }
+        if (remember !== false) said(l);
         return l;
+    }
+    function said(l) {
+        const r = recent.filter(x => x !== l);
+        r.push(l);
+        recent = r.slice(-recentMax);
+        saidStore.setText(JSON.stringify(recent));
     }
 
     // says something by itself
@@ -390,7 +412,7 @@ Scope {
             "Drink some water. I can't, I'm pixels."
         ];
         const r = Math.random();
-        const lines = r < 0.42 ? cuteLines : r < 0.84 ? funnyLines : facts;
+        const lines = r < 0.42 ? cuteLines : r < 0.84 ? funnyLines : facts.filter(l => recent.indexOf(l) < 0).length ? facts : funnyLines;
         pet.speech = pick(lines);
         hush.restart();
         if (Math.random() < 0.5) { pet.burstGlyph = "✦"; burstAnim.restart() }
@@ -439,6 +461,10 @@ Scope {
             if (typeof p.left === "number" && typeof p.bottom === "number") { posLeft = p.left; posBottom = p.bottom <= 0 ? groundBottom : p.bottom }
         } catch (e) {}
         posLeft = Math.max(-40, Math.min(maxLeft(), posLeft));
+        try {
+            const r = JSON.parse(saidStore.text());
+            if (Array.isArray(r)) recent = r.filter(x => typeof x === "string").slice(-recentMax);
+        } catch (e) {}
     }
     // furthest right it may go (left edge of its window)
     function maxLeft() {
@@ -580,17 +606,19 @@ Scope {
             const t = Math.round(shell.cpuTemp);
             const fun = ["Boop!", "That tickles!", "Hehe, again!", "Eep! You found my button.", "I live here now.",
                          "Pet accepted. Thank you.", "Careful, I'm ticklish everywhere.", "Is that a treat? No? Okay."];
-            const lines = [
-                greeting(),
-                t <= 0 ? "Boop!" : t >= 85 ? "It's " + t + " °C in here!" : t >= 70 ? "CPU at " + t + " °C. Getting warm." : "CPU at " + t + " °C. Cosy.",
-                shell.batPct > 0 ? "Battery " + shell.batPct + "%" + (shell.batStatus === "Charging" ? ", charging." : shell.batStatus === "Discharging" ? ", on battery." : ", plugged in.") : "Boop!",
-                pick(fun),
-                pick(cuteLines),
-                pick(funnyLines),
-                pick(cuteLines)
-            ];
-            line = lines[pet.lineIndex % lines.length];
-            pet.lineIndex++;
+            // a random kind of line (never the same kind twice in a row), then a fresh line of that kind
+            const kinds = ["status", "fun", "cute", "funny", "cute", "funny"];
+            let k;
+            do { k = kinds[Math.floor(Math.random() * kinds.length)] } while (k === pet.lastKind);
+            pet.lastKind = k;
+            if (k === "status") {
+                const st = [greeting()];
+                if (t > 0) st.push(t >= 85 ? "It's " + t + " °C in here!" : t >= 70 ? "CPU at " + t + " °C. Getting warm." : "CPU at " + t + " °C. Cosy.");
+                if (shell.batPct > 0) st.push("Battery " + shell.batPct + "%" + (shell.batStatus === "Charging" ? ", charging." : shell.batStatus === "Discharging" ? ", on battery." : ", plugged in."));
+                line = pick(st);
+            } else {
+                line = pick(k === "fun" ? fun : k === "cute" ? cuteLines : funnyLines);
+            }
         }
         pet.speech = line;
         hush.restart();
@@ -734,7 +762,7 @@ Scope {
                         const back = Date.now() - pet.unlockedAt < 20000;   // just unlocked
                         pet.unlockedAt = 0;
                         pet.speech = back ? pet.welcomeLine() : pet.backFromBusy ? "Phew! All calm again."
-                                   : hi[Math.floor(Math.random() * hi.length)];
+                                   : pet.pick(hi);
                         pet.backFromBusy = false;
                         hush.restart();
                         pet.burstGlyph = "✦";
