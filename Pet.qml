@@ -702,15 +702,22 @@ Scope {
             function fit() {
                 let r = roomAt(pet.posLeft);
                 if (walk.running) r = Math.min(r, roomAt(pet.walkTo));
-                boxWidth = Math.max(92, Math.min(204, r, sizer.implicitWidth + 26));
+                // +4 px slack: the half-typed line (rest drawn see-through) measures a hair wider
+                boxWidth = Math.max(92, Math.min(204, r, sizer.implicitWidth + 30));
+                // height: the tallest the text gets at any point while typing, fixed for this line
+                let h = 0;
+                for (let t = 0; t <= line.length; t++) { typed = t; h = Math.max(h, textBox.height) }
+                typed = 0;
+                textH = h;
             }
+            property real textH: 16
             // horizontal shift from the buddy's centre, keeping the bubble inside the room
             readonly property real nudge: Math.max(roomLeft + width / 2, Math.min(roomRight - width / 2, centre)) - centre
             x: centre + nudge - width / 2
             anchors.bottom: body.top
             anchors.bottomMargin: 16
             width: boxWidth
-            height: textBox.height + 24
+            height: textH + 24
 
             // the line stays in the box while it fades out
             property string line: ""
@@ -785,8 +792,8 @@ Scope {
             }
             Text {
                 id: textBox
-                x: 13; y: 13
-                width: bubble.width - 26
+                x: 12; y: 13
+                width: bubble.width - 24   // 2 px into the padding: same wrap whether half or fully typed
                 // typed part, then the rest in see-through colour so lines wrap as they will at the end
                 textFormat: Text.StyledText
                 text: bubble.esc(bubble.line.substring(0, bubble.typed)) + "<font color=\"#00000000\">"
