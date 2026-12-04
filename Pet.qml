@@ -54,6 +54,21 @@ Scope {
     Behavior on bodyColor { ColorAnimation { duration: 900 } }
     Behavior on accentColor { ColorAnimation { duration: 900 } }
 
+    // ---------- Poses ----------
+    // idle, sleep (lies flat), walk (feet step, looks where it goes), happy (arched eyes, hearts),
+    // curious (tilts its head, "?"), working (little laptop while the CPU is busy), peek (looks over
+    // the edge before it climbs out), wave (when it says hello, and as a trick)
+    readonly property real workingFromCpu: 0.30     // CPU busier than this: it gets its laptop out (puts it away under 0.20)
+    property bool working: false
+    property bool curious: false
+    property bool waving: false
+    property real sink: 0              // how far it is still down behind the edge (peek)
+    property real stepPhase: 0         // walking: drives the feet
+    readonly property bool atWork: working && !asleep && speech === "" && !hovered && !dragging && sink === 0 && !waving && !curious
+                                   && !walk.running && !spin.running && !dance.running && !bigJump.running
+    function wave() { waving = true; waveOff.restart() }
+    Timer { id: waveOff; interval: 1700; onTriggered: pet.waving = false }
+
     // ---------- State ----------
     property real posLeft: 130
     property real posBottom: groundBottom
@@ -170,6 +185,10 @@ Scope {
     Connections {
         target: pet.shell
         function onPrimaryChanged() { if (pet.settled) wallpaperCheer.restart() }
+        function onCpuChanged() {
+            if (!pet.working && pet.shell.cpu >= pet.workingFromCpu) pet.working = true;
+            else if (pet.working && pet.shell.cpu < 0.20) pet.working = false;
+        }
     }
 
     // ---------- Tricks it does by itself ----------
@@ -218,13 +237,13 @@ Scope {
 
     SequentialAnimation {
         id: lookAround
-        ScriptAction { script: { pet.lookO = 0; pet.lookForce = true } }
+        ScriptAction { script: { pet.lookO = 0; pet.lookForce = true; pet.curious = true } }
         NumberAnimation { target: pet; property: "lookO"; to: -1; duration: 350; easing.type: Easing.InOutQuad }
         PauseAnimation { duration: 450 }
         NumberAnimation { target: pet; property: "lookO"; to: 1; duration: 500; easing.type: Easing.InOutQuad }
         PauseAnimation { duration: 450 }
         NumberAnimation { target: pet; property: "lookO"; to: 0; duration: 300; easing.type: Easing.InOutQuad }
-        ScriptAction { script: pet.lookForce = false }
+        ScriptAction { script: { pet.lookForce = false; pet.curious = false } }
     }
 
     // a short walk along the desktop
@@ -476,6 +495,11 @@ Scope {
             transform: [
                 Scale { id: bodySquash; origin.x: 50; origin.y: 88 },
                 Rotation { id: bodyRot; origin.x: 50; origin.y: 48 },
+                Rotation {      // curious: head tilt
+                    origin.x: 50; origin.y: 88
+                    angle: pet.curious ? -11 : 0
+                    Behavior on angle { NumberAnimation { duration: 260; easing.type: Easing.OutBack } }
+                },
                 Translate { id: bodyShift; y: 0 }
             ]
 
@@ -619,141 +643,284 @@ Scope {
                 onTriggered: if (Math.random() < 0.6) hop.restart()
             }
 
-            // feet
-            Repeater {
-                model: 2
-                Rectangle {
-                    required property int index
-                    width: 24; height: 14; radius: 7
-                    x: index === 0 ? 20 : 56
-                    y: body.height - 12
-                    color: pet.footColor
-                }
-            }
+            // everything of the creature itself sits in here, so it can sink behind an edge (peek)
+            Item {
+                x: -40; y: -60; width: 180; height: 148
+                clip: pet.sink > 0
+              Item {
+                id: critter
+                x: 40; y: 60 + pet.sink
+                width: 100; height: 88
 
-            // ears
-            Repeater {
-                model: 2
+                // feet
+                Repeater {
+                    model: 2
+                    Rectangle {
+                        required property int index
+                        width: 24; height: 14; radius: 7
+                        x: (index === 0 ? 20 : 56) + Math.cos(pet.stepPhase + index * Math.PI) * 5 * pet.walkDir * (walk.running ? 1 : 0)
+                        y: body.height - 12 - Math.max(0, Math.sin(pet.stepPhase + index * Math.PI)) * 7
+                        color: pet.footColor
+                        opacity: pet.asleep ? 0 : 1
+                        Behavior on opacity { NumberAnimation { duration: 300 } }
+                    }
+                }
+
+                // ears
+                Repeater {
+                    model: 2
+                    Rectangle {
+                        required property int index
+                        width: 22; height: 30; radius: 11
+                        x: index === 0 ? 12 : 66
+                        y: pet.asleep ? 26 : pet.hovered ? -12 : -8
+                        rotation: (index === 0 ? -1 : 1) * (pet.asleep ? 38 : pet.mood === "sad" ? 30 : 14)
+                        color: pet.bodyColor
+                        Behavior on y { NumberAnimation { duration: 220; easing.type: Easing.OutBack } }
+                        Behavior on rotation { NumberAnimation { duration: 260; easing.type: Easing.OutBack } }
+                        Rectangle {
+                            anchors.centerIn: parent
+                            width: 10; height: 16; radius: 5
+                            color: Qt.alpha(pet.accentColor, 0.8)
+                        }
+                    }
+                }
+
+                // arm: comes up to wave
                 Rectangle {
-                    required property int index
-                    width: 22; height: 30; radius: 11
-                    x: index === 0 ? 12 : 66
-                    y: pet.asleep ? 2 : pet.hovered ? -12 : -8
-                    rotation: (index === 0 ? -1 : 1) * (pet.asleep ? 38 : pet.mood === "sad" ? 30 : 14)
+                    id: arm
+                    width: 17; height: 38; radius: 8.5
+                    x: 84; y: 18
                     color: pet.bodyColor
-                    Behavior on y { NumberAnimation { duration: 220; easing.type: Easing.OutBack } }
-                    Behavior on rotation { NumberAnimation { duration: 260; easing.type: Easing.OutBack } }
+                    border.width: 1; border.color: Qt.alpha("#000000", 0.18)
+                    transformOrigin: Item.Bottom
+                    opacity: pet.waving ? 1 : 0
+                    rotation: 30
+                    Behavior on opacity { NumberAnimation { duration: 160 } }
+                    SequentialAnimation on rotation {
+                        running: pet.waving
+                        loops: Animation.Infinite
+                        NumberAnimation { to: 58; duration: 190; easing.type: Easing.InOutSine }
+                        NumberAnimation { to: 26; duration: 190; easing.type: Easing.InOutSine }
+                    }
+                }
+                Text {      // little motion marks next to the waving hand
+                    text: "))"
+                    x: 108; y: 2; rotation: -35
+                    font.family: "Rubik"; font.weight: Font.Bold; font.pixelSize: 15
+                    color: Qt.lighter(pet.bodyColor, 1.25)
+                    opacity: pet.waving ? 0.9 : 0
+                    Behavior on opacity { NumberAnimation { duration: 160 } }
+                }
+
+                // torso, with a slow breathing motion; asleep it lies down flat
+                Rectangle {
+                    id: torso
+                    property real lie: pet.asleep ? 1 : 0
+                    Behavior on lie { NumberAnimation { duration: 500; easing.type: Easing.InOutQuad } }
+                    width: 100 + 18 * lie; height: 80 - 28 * lie
+                    x: -9 * lie
+                    y: 4 + 34 * lie      // lying down it rests on the ground, where its feet were
+                    radius: 38 - 12 * lie
+                    color: pet.bodyColor
+                    border.width: 1
+                    border.color: Qt.alpha("#000000", 0.18)
+                    transformOrigin: Item.Bottom
+                    SequentialAnimation on scale {
+                        running: pet.live && !pet.saver   // a constant animation keeps the screen redrawing
+                        loops: Animation.Infinite
+                        NumberAnimation { to: 1.035; duration: pet.asleep ? 2200 : 1300; easing.type: Easing.InOutSine }
+                        NumberAnimation { to: 1.0; duration: pet.asleep ? 2200 : 1300; easing.type: Easing.InOutSine }
+                    }
+
+                    // belly
                     Rectangle {
-                        anchors.centerIn: parent
-                        width: 10; height: 16; radius: 5
-                        color: Qt.alpha(pet.accentColor, 0.8)
+                        width: 56; height: 34; radius: 17
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        y: 44
+                        color: Qt.alpha("#ffffff", 0.16)
+                        opacity: 1 - torso.lie
+                    }
+
+                    // eyes
+                    Repeater {
+                        model: 2
+                        Rectangle {
+                            id: eye
+                            required property int index
+                            readonly property bool closed: pet.blink || pet.winkEye === index
+                            // a drawn line instead of an eye: 1 = happy arch, 2 = asleep
+                            readonly property int line: pet.asleep ? 2 : pet.mood === "happy" && pet.winkEye !== index ? 1 : 0
+                            onLineChanged: lid.requestPaint()
+                            width: 22; height: 26; radius: 11
+                            x: (index === 0 ? 20 : 58) + (index === 0 ? 2 : 16) * torso.lie
+                            y: 18 - 5 * torso.lie
+                            color: line ? "transparent" : "#ffffff"
+                            transform: Scale {
+                                origin.y: 15
+                                yScale: eye.closed && !eye.line ? 0.1 : pet.mood === "talk" ? 1.08 : 1
+                                Behavior on yScale { NumberAnimation { duration: 90 } }
+                            }
+                            Canvas {
+                                id: lid
+                                anchors.fill: parent
+                                visible: eye.line > 0
+                                onPaint: {
+                                    const c = getContext("2d"); c.reset();
+                                    c.lineWidth = 2.8; c.lineCap = "round"; c.strokeStyle = "#16161a";
+                                    c.beginPath();
+                                    if (eye.line === 2) { c.moveTo(3, 12); c.quadraticCurveTo(11, 21, 19, 12) }
+                                    else { c.moveTo(3, 17); c.quadraticCurveTo(11, 4, 19, 17) }
+                                    c.stroke();
+                                }
+                            }
+                            Rectangle {   // pupil
+                                width: 11; height: 11; radius: 5.5
+                                visible: !eye.closed && !eye.line
+                                x: (parent.width - width) / 2 + win.lookX * 4.5
+                                y: (parent.height - height) / 2 + win.lookY * 5.5
+                                color: "#16161a"
+                                Behavior on x { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
+                                Behavior on y { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
+                                Rectangle { width: 4; height: 4; radius: 2; x: 2; y: 1.5; color: "#ffffff" }
+                            }
+                        }
+                    }
+
+                    // cheeks
+                    Repeater {
+                        model: 2
+                        Rectangle {
+                            required property int index
+                            width: 14; height: 8; radius: 4
+                            x: (index === 0 ? 10 : 76) + (index === 0 ? 0 : 18) * torso.lie
+                            y: 46 - 16 * torso.lie
+                            color: pet.hot ? "#ff6b5e" : pet.accentColor
+                            opacity: pet.hot ? 0.9 : pet.hovered || pet.mood === "talk" || pet.winkEye >= 0 ? 0.9 : 0.45
+                            Behavior on opacity { NumberAnimation { duration: 200 } }
+                        }
+                    }
+
+                    // mouth
+                    Canvas {
+                        id: mouth
+                        width: 26; height: 16
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        y: 46 - 16 * torso.lie
+                        property string mood: pet.mood
+                        onMoodChanged: requestPaint()
+                        onPaint: {
+                            const ctx = getContext("2d");
+                            ctx.reset();
+                            ctx.lineWidth = 2.4;
+                            ctx.lineCap = "round";
+                            ctx.strokeStyle = "#16161a";
+                            ctx.fillStyle = "#16161a";
+                            ctx.beginPath();
+                            if (mood === "talk") {                 // open mouth
+                                ctx.ellipse(8, 2, 10, 11);
+                                ctx.fill();
+                            } else if (mood === "happy") {         // big smile
+                                ctx.moveTo(3, 3); ctx.quadraticCurveTo(13, 17, 23, 3);
+                                ctx.stroke();
+                            } else if (mood === "sad") {           // frown
+                                ctx.moveTo(5, 11); ctx.quadraticCurveTo(13, 2, 21, 11);
+                                ctx.stroke();
+                            } else if (mood === "hot") {           // wobbly
+                                ctx.moveTo(4, 7); ctx.quadraticCurveTo(8, 2, 13, 7); ctx.quadraticCurveTo(18, 12, 22, 7);
+                                ctx.stroke();
+                            } else if (mood === "sleep") {         // small "o"
+                                ctx.ellipse(10, 4, 6, 6);
+                                ctx.stroke();
+                            } else {                               // small smile
+                                ctx.moveTo(7, 4); ctx.quadraticCurveTo(13, 11, 19, 4);
+                                ctx.stroke();
+                            }
+                        }
+                    }
+                }
+
+              }
+            }
+
+            // peek: the edge it looks over, with its paws on it
+            Item {
+                opacity: pet.sink > 12 && enter.running ? 1 : 0
+                Behavior on opacity { NumberAnimation { duration: 140 } }
+                Rectangle { x: -12; y: 85; width: 124; height: 3; radius: 1.5; color: Qt.alpha("#000000", 0.45) }
+                Repeater {
+                    model: 2
+                    Rectangle {
+                        required property int index
+                        x: index === 0 ? 12 : 66; y: 75; width: 22; height: 13; radius: 6.5
+                        color: Qt.lighter(pet.bodyColor, 1.12)
+                        border.width: 1; border.color: Qt.alpha("#000000", 0.18)
                     }
                 }
             }
 
-            // torso, with a slow breathing motion
-            Rectangle {
-                id: torso
-                width: 100; height: 80
-                y: 4
-                radius: 38
-                color: pet.bodyColor
-                border.width: 1
-                border.color: Qt.alpha("#000000", 0.18)
+            // working: a little laptop, paws on either side
+            Item {
+                id: desk
+                width: 100; height: 88
                 transformOrigin: Item.Bottom
-                SequentialAnimation on scale {
-                    running: pet.live && !pet.saver   // a constant animation keeps the screen redrawing
-                    loops: Animation.Infinite
-                    NumberAnimation { to: 1.035; duration: pet.asleep ? 2200 : 1300; easing.type: Easing.InOutSine }
-                    NumberAnimation { to: 1.0; duration: pet.asleep ? 2200 : 1300; easing.type: Easing.InOutSine }
-                }
-
-                // belly
+                scale: pet.atWork ? 1 : 0
+                Behavior on scale { NumberAnimation { duration: 240; easing.type: Easing.OutBack } }
                 Rectangle {
-                    width: 56; height: 34; radius: 17
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    y: 44
-                    color: Qt.alpha("#ffffff", 0.16)
-                }
-
-                // eyes
-                Repeater {
-                    model: 2
-                    Rectangle {
-                        id: eye
-                        required property int index
-                        readonly property bool closed: pet.blink || pet.asleep || pet.winkEye === index
-                        width: 22; height: 26; radius: 11
-                        x: index === 0 ? 20 : 58
-                        y: 18
-                        color: "#ffffff"
-                        transform: Scale {
-                            origin.y: 15
-                            yScale: eye.closed ? 0.1 : pet.mood === "happy" || pet.mood === "talk" ? 1.08 : 1
-                            Behavior on yScale { NumberAnimation { duration: 90 } }
-                        }
-                        Rectangle {   // pupil
-                            width: 11; height: 11; radius: 5.5
-                            visible: !eye.closed
-                            x: (parent.width - width) / 2 + win.lookX * 4.5
-                            y: (parent.height - height) / 2 + win.lookY * 5.5
-                            color: "#16161a"
-                            Behavior on x { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
-                            Behavior on y { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
-                            Rectangle { width: 4; height: 4; radius: 2; x: 2; y: 1.5; color: "#ffffff" }
-                        }
+                    x: 27; y: 50; width: 46; height: 34; radius: 5
+                    color: "#2b2f37"
+                    border.width: 1; border.color: Qt.alpha("#ffffff", 0.18)
+                    Text {
+                        anchors.centerIn: parent
+                        text: "△"; font.pixelSize: 17; color: Qt.alpha("#ffffff", 0.75)
                     }
                 }
-
-                // cheeks
                 Repeater {
                     model: 2
                     Rectangle {
                         required property int index
-                        width: 14; height: 8; radius: 4
-                        x: index === 0 ? 10 : 76
-                        y: 46
-                        color: pet.hot ? "#ff6b5e" : pet.accentColor
-                        opacity: pet.hot ? 0.9 : pet.hovered || pet.mood === "talk" || pet.winkEye >= 0 ? 0.9 : 0.45
-                        Behavior on opacity { NumberAnimation { duration: 200 } }
+                        x: index === 0 ? 13 : 69; y: 74; width: 18; height: 12; radius: 6
+                        color: Qt.lighter(pet.bodyColor, 1.12)
+                        border.width: 1; border.color: Qt.alpha("#000000", 0.18)
                     }
                 }
+            }
 
-                // mouth
-                Canvas {
-                    id: mouth
-                    width: 26; height: 16
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    y: 46
-                    property string mood: pet.mood
-                    onMoodChanged: requestPaint()
-                    onPaint: {
-                        const ctx = getContext("2d");
-                        ctx.reset();
-                        ctx.lineWidth = 2.4;
-                        ctx.lineCap = "round";
-                        ctx.strokeStyle = "#16161a";
-                        ctx.fillStyle = "#16161a";
-                        ctx.beginPath();
-                        if (mood === "talk") {                 // open mouth
-                            ctx.ellipse(8, 2, 10, 11);
-                            ctx.fill();
-                        } else if (mood === "happy") {         // big smile
-                            ctx.moveTo(3, 3); ctx.quadraticCurveTo(13, 17, 23, 3);
-                            ctx.stroke();
-                        } else if (mood === "sad") {           // frown
-                            ctx.moveTo(5, 11); ctx.quadraticCurveTo(13, 2, 21, 11);
-                            ctx.stroke();
-                        } else if (mood === "hot") {           // wobbly
-                            ctx.moveTo(4, 7); ctx.quadraticCurveTo(8, 2, 13, 7); ctx.quadraticCurveTo(18, 12, 22, 7);
-                            ctx.stroke();
-                        } else if (mood === "sleep") {         // small "o"
-                            ctx.ellipse(10, 4, 6, 6);
-                            ctx.stroke();
-                        } else {                               // small smile
-                            ctx.moveTo(7, 4); ctx.quadraticCurveTo(13, 11, 19, 4);
-                            ctx.stroke();
-                        }
+            // curious: a question mark pops up
+            Text {
+                text: "?"
+                x: 88; y: -30
+                font.family: "Rubik"; font.weight: Font.Bold; font.pixelSize: 26
+                color: Qt.lighter(pet.bodyColor, 1.25)
+                style: Text.Outline; styleColor: Qt.alpha("#000000", 0.35)
+                transformOrigin: Item.Bottom
+                scale: pet.curious ? 1 : 0
+                rotation: 12
+                Behavior on scale { NumberAnimation { duration: 220; easing.type: Easing.OutBack } }
+            }
+
+            // walking: the feet step, and little marks trail behind
+            NumberAnimation {
+                target: pet; property: "stepPhase"; from: 0; to: Math.PI * 2; duration: 400
+                loops: Animation.Infinite
+                running: walk.running
+                onRunningChanged: if (!running) pet.stepPhase = 0
+            }
+            Row {
+                spacing: 3
+                x: pet.walkDir > 0 ? -22 : 106
+                y: 66
+                layoutDirection: pet.walkDir > 0 ? Qt.RightToLeft : Qt.LeftToRight
+                opacity: walk.running ? 0.85 : 0
+                Behavior on opacity { NumberAnimation { duration: 160 } }
+                Repeater {
+                    model: 3
+                    Rectangle {
+                        required property int index
+                        width: 3; height: 13 - index * 3; radius: 1.5
+                        anchors.bottom: parent.bottom
+                        rotation: pet.walkDir * 24
+                        color: Qt.lighter(pet.bodyColor, 1.25)
                     }
                 }
             }
@@ -810,7 +977,10 @@ Scope {
                 property real pressX: 0
                 property real pressY: 0
                 property bool moved: false
-                onEntered: { pet.hovered = true; pet.awakeUntil = Math.max(pet.awakeUntil, Date.now() + 20000) }
+                onEntered: {
+                    pet.hovered = true; pet.awakeUntil = Math.max(pet.awakeUntil, Date.now() + 20000);
+                    if (pet.burst === 0) { pet.burstGlyph = "♥"; burstAnim.restart() }
+                }
                 onExited: pet.hovered = false
                 onPressed: mouse => { pressX = mouse.x; pressY = mouse.y; moved = false }
                 onPositionChanged: mouse => {
