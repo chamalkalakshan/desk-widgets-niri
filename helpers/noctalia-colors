@@ -1,0 +1,42 @@
+#!/bin/sh
+# niri + Noctalia: write Noctalia's current wallpaper palette where the cards
+# and the buddy read it (~/.local/state/desk-widgets/noctalia-scheme.json,
+# same layout as Caelestia's scheme.json).
+#
+# Hook it up in Noctalia's settings so it runs on every colour change:
+#   [hooks]
+#   colors_changed = [ "~/.config/quickshell/desk-widgets/helpers/noctalia-colors" ]
+# and run it once at niri start (see README).
+wdir="$HOME/.local/state/desk-widgets"
+
+set -- $(noctalia msg color-scheme-get 2>/dev/null)   # e.g. "wallpaper m3-content"
+[ "$1" = wallpaper ] || exit 0
+scheme=${2:-m3-content}
+wall=$(noctalia msg wallpaper-get 2>/dev/null)
+[ -f "$wall" ] || exit 0
+mode=$(noctalia msg theme-mode-get 2>/dev/null)
+[ "$mode" = light ] || mode=dark
+
+mkdir -p "$wdir"
+json="$wdir/noctalia-palette.json.tmp"
+noctalia theme "$wall" --scheme "$scheme" "--$mode" --default-mode "$mode" \
+    -o "$json" >/dev/null 2>&1 || exit 1
+
+# snake_case "#rrggbb" -> camelCase "rrggbb"
+python3 - "$json" "$wdir/noctalia-scheme.json" "$mode" <<'PY'
+import json, os, re, sys
+src, dst, mode = sys.argv[1:4]
+try:
+    d = json.load(open(src))
+except Exception:
+    sys.exit(0)
+d = d.get(mode, d)
+cols = {re.sub(r"_(\w)", lambda m: m.group(1).upper(), k): v.lstrip("#")
+        for k, v in d.items() if isinstance(v, str) and v.startswith("#")}
+new = json.dumps({"name": "noctalia", "mode": mode, "colours": cols})
+old = open(dst).read() if os.path.exists(dst) else ""
+if new != old:
+    open(dst + ".tmp", "w").write(new)
+    os.replace(dst + ".tmp", dst)
+PY
+rm -f "$json"
