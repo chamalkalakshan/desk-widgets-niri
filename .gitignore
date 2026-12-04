@@ -2,3 +2,5 @@
 helpers/lock-notify
 # this machine's fixed weather location (optional)
 location.txt
+# local backup copies
+*.bak-*
