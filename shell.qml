@@ -121,19 +121,21 @@ ShellRoot {
     FileView { id: statFile; path: "/proc/stat"; blockLoading: true }
     FileView { id: memFile; path: "/proc/meminfo"; blockLoading: true }
 
-    // CPU temperature: the zone number can change between boots, so look it up by name once
+    // CPU temperature: the zone / sensor number can change between boots, so look it up by name once
+    // (Intel laptops: the x86_pkg_temp thermal zone; otherwise the k10temp / coretemp sensor)
     property real cpuTemp: 0          // °C, 0 = unknown
     property string cpuTempPath: ""
     readonly property color tempColor: cpuTemp >= 90 ? col("error", "#ffb4ab") : cpuTemp >= 80 ? tertiary : secondary
     Process {
         running: true
-        command: ["sh", "-c", "for z in /sys/class/thermal/thermal_zone*; do [ \"$(cat $z/type)\" = x86_pkg_temp ] && echo $z/temp && break; done"]
+        command: ["sh", "-c", "for z in /sys/class/thermal/thermal_zone*; do [ \"$(cat $z/type 2>/dev/null)\" = x86_pkg_temp ] && echo $z/temp && exit; done; "
+            + "for h in /sys/class/hwmon/hwmon*; do case \"$(cat $h/name 2>/dev/null)\" in k10temp|zenpower|coretemp) echo $h/temp1_input; exit;; esac; done"]
         stdout: StdioCollector { onStreamFinished: root.cpuTempPath = text.trim() }
     }
     FileView { id: tempFile; path: root.cpuTempPath; blockLoading: true; printErrors: false }
 
     Timer {
-        interval: 1500; running: true; repeat: true; triggeredOnStart: true
+        interval: 1500; running: root.awake; repeat: true; triggeredOnStart: true
         onTriggered: {
             if (root.cpuTempPath) {
                 tempFile.reload();
