@@ -509,8 +509,8 @@ Scope {
         // look often while the mouse is moving, rarely when it is still
         // on battery: look less often, and not at all while asleep (hover or click wakes it)
         interval: pet.saver ? (pet.idle ? 3000 : 500) : (pet.idle ? 1000 : 120)
-        running: pet.live && !(pet.saver && pet.asleep); repeat: true
-        onTriggered: if (!pet.shell.niri && !cursorProc.running) cursorProc.running = true   // niri can't tell where the mouse is
+        running: pet.live && !pet.shell.niri && !(pet.saver && pet.asleep); repeat: true   // niri can't tell where the mouse is: off there
+        onTriggered: if (!cursorProc.running) cursorProc.running = true
     }
 
     // ---------- Is the current workspace empty? (from Hyprland) ----------
