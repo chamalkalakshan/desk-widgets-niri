@@ -213,21 +213,63 @@ Scope {
             else if (n === 3) pet.stroll();
             else if (n === 4) { pet.winkEye = Math.random() < 0.5 ? 0 : 1; pet.burstGlyph = "♥"; burstAnim.restart(); unwink.restart(); hop.restart() }
             else if (n === 5) lookAround.restart();
+            else if (n === 7) pet.wave();
             else pet.chatter();
         }
     }
 
     // says something by itself (empty workspace only)
+    // cute and silly things it says
+    readonly property var cuteLines: [
+        "I'm not short. I'm fun-sized.", "Do I have knees? Nobody knows.", "I tried to count my pixels. Lost track at four.",
+        "Boop your own nose. Go on.", "I'm 90% squish and 10% opinions.", "You're my favourite human. Don't tell the others.",
+        "I guard this corner with my life.", "If I had pockets, they'd be full of snacks.", "I blinked. Did you see? I'm very talented.",
+        "Professional sitter. Ask for my rates.", "I'm round because happiness has no corners.", "Tiny but emotionally enormous.",
+        "I believe in you. And in naps.", "Hug? I'm made of pixels but I mean it.", "Today's plan: be cute. Done.",
+        "I practised my wave all night.", "My ears are for decoration. And vibes.", "Can I have a little treat? As a treat?",
+        "You're doing great, by the way.", "I love it here. 10 out of 10 desktop.", "Squish squish squish.",
+        "I have one brain cell and it's dancing.", "Is it snack o'clock yet?", "Being this round is a full-time job.",
+        "I'd help, but I have no thumbs.", "Shh. I'm thinking a very small thought.", "Smol but mighty!",
+        "You blinked first. I win.", "I'm a bean. A powerful bean.", "Hehe.", "Bloop.", "Mlem.", "*happy wiggle*", "Eep!"
+    ]
+    readonly property var funnyLines: [
+        "I'd close a window for you, but I'm scared of them.", "sudo make me a sandwich.", "It works on my desktop.",
+        "Have you tried turning me off and on? Please don't.", "There are 10 kinds of buddies. I'm both.",
+        "I read your terminal. I understood none of it.", "404: motivation not found. Just kidding, here it is!",
+        "I use Arch, by the way. Well... Cachy.", "My code compiles. I am the code.", "Rubber duck debugging? I'm cheaper.",
+        "Ctrl+Z for real life when?", "I put the 'fun' in 'function'.", "That bug is a feature. Trust me.",
+        "RAM is just short-term memory. Mine is shorter.", "I ate a cookie. It was from your browser.",
+        "Wi-Fi is just spicy air.", "I counted the wallpaper pixels. Twice. Different answers.",
+        "Tabs or spaces? I roll over both.", "Kernel panic? I prefer kernel calm.", "I'm not lazy. I'm in power-saving mode.",
+        "git commit -m \"buddy did nothing wrong\"", "My hobbies: sitting. That's the list.",
+        "One day I'll catch that cursor.", "No windows? This is my stage now!", "I don't have bugs. I have surprise features.",
+        "Loading cuteness... 100%.", "I asked the CPU for a joke. It gave me heat.", "Why is it called a desktop if I can't have a desk?",
+        "My therapist says I'm too attached to this corner.", "Who needs legs when you have bounce?"
+    ]
+    property string lastLine: ""
+    function pick(lines) {
+        let l;
+        do { l = lines[Math.floor(Math.random() * lines.length)] } while (l === lastLine && lines.length > 1);
+        lastLine = l;
+        return l;
+    }
+
+    // says something by itself
     function chatter() {
         const t = Math.round(shell.cpuTemp);
-        const lines = [
+        const h = new Date().getHours();
+        const facts = [
             "So much room in here!", "Look at that wallpaper.", "La la la ♪", "Watch this!", "Wheee!",
             "Want to open something?", "I could do this all day.", "Psst. Hi.", "Nothing to do? Same.",
             "Dance break!", "It's quiet... too quiet.", greeting(),
-            t > 0 ? "CPU at " + t + " °C. " + (t >= 80 ? "Phew!" : "All good.") : "All good here.",
-            shell.batPct > 0 ? "Battery at " + shell.batPct + "%." : "Hello!"
+            t > 0 ? "CPU at " + t + " °C. " + (t >= 80 ? "I'm melting!" : t >= 60 ? "Toasty." : "Cosy.") : "All good here.",
+            shell.batPct > 0 ? (shell.batPct <= 25 ? "Battery " + shell.batPct + "%. Feed the laptop!" : "Battery " + shell.batPct + "%. Plenty of juice.") : "Hello!",
+            h >= 23 || h < 5 ? "It's late. Bed? No? Okay, me neither." : h >= 12 && h < 14 ? "Lunch time? I'll have what you're having." : "Stretch! Arms up! ...I'll watch.",
+            "Drink some water. I can't, I'm pixels."
         ];
-        pet.speech = lines[Math.floor(Math.random() * lines.length)];
+        const r = Math.random();
+        const lines = r < 0.42 ? cuteLines : r < 0.84 ? funnyLines : facts;
+        pet.speech = pick(lines);
         hush.restart();
         if (Math.random() < 0.5) { pet.burstGlyph = "✦"; burstAnim.restart() }
         hop.restart();
@@ -364,7 +406,8 @@ Scope {
     Timer { id: unblink; interval: 130; onTriggered: pet.blink = false }
 
     // ---------- Talking ----------
-    Timer { id: hush; interval: 3800; onTriggered: pet.speech = "" }
+    Timer { id: hush; interval: Math.max(3800, pet.speech.length * 80);   // long lines stay up longer
+        onTriggered: pet.speech = "" }
 
     function greeting() {
         const h = new Date().getHours();
@@ -379,12 +422,16 @@ Scope {
             line = "...five more minutes.";
         } else {
             const t = Math.round(shell.cpuTemp);
-            const fun = ["Boop!", "Nice wallpaper.", "Time for a short break?", "Drink some water.", "I live here now.", "That tickles!"];
+            const fun = ["Boop!", "That tickles!", "Hehe, again!", "Eep! You found my button.", "I live here now.",
+                         "Pet accepted. Thank you.", "Careful, I'm ticklish everywhere.", "Is that a treat? No? Okay."];
             const lines = [
                 greeting(),
                 t <= 0 ? "Boop!" : t >= 85 ? "It's " + t + " °C in here!" : t >= 70 ? "CPU at " + t + " °C. Getting warm." : "CPU at " + t + " °C. Cosy.",
                 shell.batPct > 0 ? "Battery " + shell.batPct + "%" + (shell.batStatus === "Charging" ? ", charging." : shell.batStatus === "Discharging" ? ", on battery." : ", plugged in.") : "Boop!",
-                fun[Math.floor(Math.random() * fun.length)]
+                pick(fun),
+                pick(cuteLines),
+                pick(funnyLines),
+                pick(cuteLines)
             ];
             line = lines[pet.lineIndex % lines.length];
             pet.lineIndex++;
