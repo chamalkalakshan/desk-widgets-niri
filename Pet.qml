@@ -350,7 +350,23 @@ Scope {
         "git commit -m \"buddy did nothing wrong\"", "My hobbies: sitting. That's the list.",
         "One day I'll catch that cursor.", "No windows? This is my stage now!", "I don't have bugs. I have surprise features.",
         "Loading cuteness... 100%.", "I asked the CPU for a joke. It gave me heat.", "Why is it called a desktop if I can't have a desk?",
-        "My therapist says I'm too attached to this corner.", "Who needs legs when you have bounce?"
+        "My therapist says I'm too attached to this corner.", "Who needs legs when you have bounce?",
+        "pacman -Syu: my daily cardio.",
+        "I read the Arch Wiki for fun. Don't judge.",
+        "Partial upgrades? Not on my watch.",
+        "I updated. Everything still works. Suspicious.",
+        "Arch didn't break. It's just... rolling.",
+        "AUR? More like AURgh, compile time.",
+        "yay -S snacks. 0 packages found.",
+        "Installed Arch once. Told everyone. Twice.",
+        "Ah, a new kernel. Time to pray.",
+        "Rolling release? I just roll. No release.",
+        "Read the news before -Syu. I learned that the hard way.",
+        "Breaking news: Arch update went fine!",
+        "I'd tell you a pacman joke, but it needs a rebuild.",
+        "My uptime ends where your kernel update begins.",
+        "RTFM? I am the M. Read me.",
+        "Arch users don't nap. They just wait for mirrors."
     ]
     property string lastLine: ""
     function pick(lines) {
