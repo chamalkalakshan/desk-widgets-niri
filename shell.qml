@@ -794,19 +794,32 @@ ShellRoot {
                             }
                         }
 
-                        Meter { icon: "memory"; label: "CPU"; value: root.cpu; detail: Math.round(root.cpu * 100) + "%"; accent: root.primary }
-                        Meter { visible: root.cpuTemp > 0; icon: "device_thermostat"; label: "CPU temp"; value: root.cpuTemp / 100; detail: Math.round(root.cpuTemp) + " °C"; accent: root.tempColor }
-                        Meter { visible: root.gpuWatts >= 0; icon: "bolt"; label: "GPU power"; value: root.gpuWatts / root.gpuWattsMax; detail: Math.round(root.gpuWatts) + " / " + Math.round(root.gpuWattsMax) + " W"; accent: root.primary }
-                        Meter { icon: "memory_alt"; label: "RAM"; value: root.ram; detail: root.ramUsedGb.toFixed(1) + " / " + root.ramTotalGb.toFixed(0) + " GB"; accent: root.tertiary }
-                        Repeater {
-                            model: root.disks
-                            Meter {
-                                required property var modelData
-                                icon: modelData.name === "System" ? "hard_drive" : "folder"
-                                label: modelData.name
-                                value: modelData.used / modelData.size
-                                detail: root.gb(modelData.used) + " / " + root.gb(modelData.size) + " GB"
-                                accent: root.secondary
+                        // stats as small tiles: CPU / temp / GPU, then RAM and the disks
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: 8
+                            StatTile { icon: "memory"; label: "CPU"; value: Math.round(root.cpu * 100); unit: "%"; detail: "now"; level: root.cpu; accent: root.primary }
+                            StatTile { visible: root.cpuTemp > 0; icon: "device_thermostat"; label: "Temp"; value: Math.round(root.cpuTemp); unit: "°C"
+                                   detail: root.cpuTemp >= 80 ? "hot" : root.cpuTemp >= 60 ? "warm" : "cool"; level: root.cpuTemp / 100; accent: root.tempColor }
+                            StatTile { visible: root.gpuWatts >= 0; icon: "bolt"; label: "GPU"; value: Math.round(root.gpuWatts); unit: "W"
+                                   detail: "of " + Math.round(root.gpuWattsMax) + " W"; level: root.gpuWatts / root.gpuWattsMax; accent: root.primary }
+                        }
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: 8
+                            StatTile { icon: "memory_alt"; label: "RAM"; value: root.ramUsedGb.toFixed(1); unit: "GB"
+                                   detail: "of " + root.ramTotalGb.toFixed(0) + " GB"; level: root.ram; accent: root.tertiary }
+                            Repeater {
+                                model: root.disks
+                                StatTile {
+                                    required property var modelData
+                                    icon: modelData.name === "System" ? "hard_drive" : "folder"
+                                    label: modelData.name
+                                    value: root.gb(modelData.used); unit: "GB"
+                                    detail: "of " + root.gb(modelData.size) + " GB"
+                                    level: modelData.used / modelData.size
+                                    accent: root.secondary
+                                }
                             }
                         }
                     }
@@ -1042,19 +1055,18 @@ ShellRoot {
                             Stat { visible: root.hlOnline; icon: "schedule"; label: "up " + root.upTime(root.hlUptime) }
                         }
 
-                        Meter {
-                            visible: root.hlOnline; icon: "memory"; label: "Load"
-                            value: root.hlLoad; detail: Math.round(root.hlLoad * 100) + "%"; accent: root.primary
-                        }
-                        Meter {
-                            visible: root.hlOnline; icon: "memory_alt"; label: "RAM"
-                            value: root.hlRamUsed / root.hlRamTotal
-                            detail: (root.hlRamUsed / 1073741824).toFixed(1) + " / " + (root.hlRamTotal / 1073741824).toFixed(1) + " GB"; accent: root.tertiary
-                        }
-                        Meter {
-                            visible: root.hlOnline; icon: "hard_drive"; label: "Disk"
-                            value: root.hlDiskUsed / root.hlDiskSize
-                            detail: root.gb(root.hlDiskUsed) + " / " + root.gb(root.hlDiskSize) + " GB"; accent: root.secondary
+                        RowLayout {
+                            visible: root.hlOnline
+                            Layout.fillWidth: true
+                            spacing: 8
+                            StatTile { icon: "memory"; label: "Load"; value: Math.round(root.hlLoad * 100); unit: "%"; detail: "now"
+                                   level: root.hlLoad; accent: root.primary }
+                            StatTile { icon: "memory_alt"; label: "RAM"; value: (root.hlRamUsed / 1073741824).toFixed(1); unit: "GB"
+                                   detail: "of " + (root.hlRamTotal / 1073741824).toFixed(1) + " GB"
+                                   level: root.hlRamUsed / root.hlRamTotal; accent: root.tertiary }
+                            StatTile { icon: "hard_drive"; label: "Disk"; value: root.gb(root.hlDiskUsed); unit: "GB"
+                                   detail: "of " + root.gb(root.hlDiskSize) + " GB"
+                                   level: root.hlDiskUsed / root.hlDiskSize; accent: root.secondary }
                         }
 
                         // Containers: dot = running (accent), problem (red), never started / paused (dim)
@@ -1103,6 +1115,74 @@ ShellRoot {
         color: Qt.alpha(root.surface, root.cardOpacity)
         border.width: 1
         border.color: Qt.alpha(root.fg, 0.10)
+    }
+
+    // a small rounded tile: icon + label, big number, small detail, thin level bar
+    component StatTile: Rectangle {
+        id: tile
+        property string icon
+        property string label
+        property string value
+        property string unit
+        property string detail
+        property real level: -1          // 0..1, < 0 = no bar
+        property color accent: root.primary
+        property real shown: Math.max(0, Math.min(1, level))
+        Behavior on shown { NumberAnimation { duration: 500; easing.type: Easing.OutCubic } }
+        Layout.fillWidth: true
+        Layout.fillHeight: true
+        Layout.preferredWidth: 1         // equal widths in a row
+        implicitHeight: tileCol.implicitHeight + 24
+        radius: 16
+        color: Qt.alpha(root.fg, 0.06)
+        border.width: 1
+        border.color: Qt.alpha(root.fg, 0.07)
+
+        ColumnLayout {
+            id: tileCol
+            anchors { left: parent.left; right: parent.right; top: parent.top; margins: 12 }
+            spacing: 3
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 4
+                Text { text: tile.icon; font.family: "Material Symbols Rounded"; font.pixelSize: 14; color: tile.accent }
+                Text {
+                    Layout.fillWidth: true
+                    text: tile.label.toUpperCase()
+                    elide: Text.ElideRight
+                    font.family: "Rubik"; font.pixelSize: 10; font.weight: Font.Medium; font.letterSpacing: 1.2
+                    color: root.fgDim
+                }
+            }
+            Row {
+                Layout.topMargin: 2
+                spacing: 3
+                Text { id: tileValue; text: tile.value; font.family: "Rubik"; font.pixelSize: 22; color: root.fg }
+                Text {
+                    text: tile.unit
+                    y: tileValue.baselineOffset - baselineOffset
+                    font.family: "Rubik"; font.pixelSize: 11; color: root.fgDim
+                }
+            }
+            Text {
+                Layout.fillWidth: true
+                text: tile.detail
+                elide: Text.ElideRight
+                font.family: "Rubik"; font.pixelSize: 11; color: root.fgDim
+            }
+            Rectangle {
+                visible: tile.level >= 0
+                Layout.fillWidth: true
+                Layout.topMargin: 4
+                implicitHeight: 4; radius: 2
+                color: Qt.alpha(root.track, 0.8)
+                Rectangle {
+                    width: Math.max(height, parent.width * tile.shown)
+                    height: parent.height; radius: 2
+                    color: tile.accent
+                }
+            }
+        }
     }
 
     component Stat: RowLayout {
