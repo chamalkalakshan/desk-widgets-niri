@@ -617,6 +617,12 @@ ShellRoot {
             implicitHeight: column.implicitHeight
 
             Binding { target: root; property: "rightColH"; value: column.implicitHeight }
+            // the compositor blurs the wallpaper under each card (rounded like the card),
+            // so the text stays readable on a busy wallpaper; the cards stay see-through
+            BackgroundEffect.blurRegion: Region {
+                Region { item: wxCard.visible ? wxCard : null; radius: 26 }
+                Region { item: sysCard.visible ? sysCard : null; radius: 26 }
+            }
             ColumnLayout {
                 id: column
                 width: root.cardWidth
@@ -624,6 +630,7 @@ ShellRoot {
 
                 // ===== Weather =====
                 Card {
+                    id: wxCard
                     visible: root.weather !== null
                     Layout.preferredHeight: weatherCol.implicitHeight + 44
 
@@ -732,6 +739,7 @@ ShellRoot {
 
                 // ===== System =====
                 Card {
+                    id: sysCard
                     Layout.preferredHeight: sysCol.implicitHeight + 44
 
                     ColumnLayout {
@@ -850,6 +858,11 @@ ShellRoot {
             implicitHeight: leftCol.implicitHeight
 
             Binding { target: root; property: "leftColH"; value: leftCol.implicitHeight }
+            BackgroundEffect.blurRegion: Region {
+                Region { item: batCard.visible ? batCard : null; radius: 26 }
+                Region { item: netCard.visible ? netCard : null; radius: 26 }
+                Region { item: hlCard.visible ? hlCard : null; radius: 26 }
+            }
             ColumnLayout {
                 id: leftCol
                 width: 320
@@ -940,6 +953,7 @@ ShellRoot {
 
                 // ===== Network =====
                 Card {
+                    id: netCard
                     Layout.preferredHeight: netCol.implicitHeight + 44
 
                     ColumnLayout {
@@ -1021,6 +1035,7 @@ ShellRoot {
 
                 // ===== Homelab =====
                 Card {
+                    id: hlCard
                     visible: root.hlEnabled && root.hlChecked
                     Layout.preferredHeight: hlCol.implicitHeight + 44
 
