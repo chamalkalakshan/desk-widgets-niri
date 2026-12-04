@@ -193,6 +193,9 @@ Scope {
         } else {
             appearTimer.stop();
             enter.stop();
+            // stop talking as it leaves: a line still up would flash again when it comes back
+            hush.stop();
+            speech = "";
             leave.restart();
             fadeIn = false;
             vanishTimer.restart();
