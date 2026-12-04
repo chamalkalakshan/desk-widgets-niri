@@ -9,9 +9,12 @@ wallpapers.
 This is the niri build of [desk-widgets](https://github.com/chamalkalakshan/desk-widgets). It still
 runs on Hyprland with Caelestia as before; niri is detected at start.
 
-![Desktop with the battery, network, weather and system cards and the buddy](docs/screenshot.png)
+| | |
+|---|---|
+| ![Weather and system cards](docs/cards-right.png) | ![Network and homelab cards](docs/cards-left.png) |
 
-*Screenshot of the earlier Hyprland version. The town and Wi-Fi name are blurred.*
+*Weather and system cards (right column) and network and homelab cards (left column) on niri, with
+the wallpaper blurred behind each card. The town name is blurred in this screenshot.*
 
 ## What you get
 
