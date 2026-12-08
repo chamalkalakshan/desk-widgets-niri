@@ -142,8 +142,9 @@ Scope {
     property real unlockedAt: 0        // when the screen was last unlocked: the next entrance says welcome back
     function welcomeLine() {
         const h = new Date().getHours();
-        const lines = ["Welcome back!", "You're back!", "I kept watch!", "Missed you!", "Unlocked! Hi!",
-                       h < 12 ? "Good morning!" : h < 18 ? "Good afternoon!" : "Good evening!"];
+        const lines = ["Welcome back! I kept your seat warm.", "You're back! I didn't cry. Much.", "I guarded everything. Nobody came.",
+                       "Missed you! It was so quiet.", "Yay, my human is back!",
+                       h < 12 ? "Good morning, sunshine!" : h < 18 ? "Good afternoon! Snack time?" : "Good evening! Cosy time."];
         return pick(lines);
     }
     onLockedChanged: {
@@ -346,46 +347,45 @@ Scope {
     // says something by itself (empty workspace only)
     // cute and silly things it says
     readonly property var cuteLines: [
-        "I'm not short. I'm fun-sized.", "Do I have knees? Nobody knows.", "I tried to count my pixels. Lost track at four.",
-        "Boop your own nose. Go on.", "I'm 90% squish and 10% opinions.", "You're my favourite human. Don't tell the others.",
-        "I guard this corner with my life.", "If I had pockets, they'd be full of snacks.", "I blinked. Did you see? I'm very talented.",
-        "Professional sitter. Ask for my rates.", "I'm round because happiness has no corners.", "Tiny but emotionally enormous.",
-        "I believe in you. And in naps.", "Hug? I'm made of pixels but I mean it.", "Today's plan: be cute. Done.",
-        "I practised my wave all night.", "My ears are for decoration. And vibes.", "Can I have a little treat? As a treat?",
-        "You're doing great, by the way.", "I love it here. 10 out of 10 desktop.", "Squish squish squish.",
-        "I have one brain cell and it's dancing.", "Is it snack o'clock yet?", "Being this round is a full-time job.",
-        "I'd help, but I have no thumbs.", "Shh. I'm thinking a very small thought.", "Smol but mighty!",
-        "You blinked first. I win.", "I'm a bean. A powerful bean.", "Hehe.", "Bloop.", "Mlem.", "*happy wiggle*", "Eep!"
+        "I'm not short. I'm fun-sized.", "Do I have knees? Nobody knows. Not even me.",
+        "You're my favourite human. Don't tell the others.", "I'm 90% squish and 10% opinions.",
+        "Boop me. I dare you.", "I saved you a seat. It's the whole desktop.", "Made of pixels and pure love.",
+        "Tiny paws, huge dreams.", "My ears pick up good vibes only.", "I practised my wave all night. *wave*",
+        "Hold on, doing my cute face... done!", "I don't bite. I nibble. Gently.", "I'm a bean with ambition.",
+        "Gold stars for everyone today. Even me.", "Today's to-do: be round. Nailed it.",
+        "I'd hug you, but my arms are 3 pixels long.", "I'm not lost. I'm exploring the corner.",
+        "Can I keep you? You seem nice.", "*wiggles for no reason*", "Your wallpaper smells like trees. I checked.",
+        "I'm small enough to fit in your heart. Scoot over.", "Proud of you! For what? Everything.",
+        "I named the cursor Gerald. He's very fast.", "Sometimes I bounce just to feel alive.",
+        "My dream: a tiny hat.", "It's always snack o'clock somewhere.", "I'm round because corners are scary.",
+        "Pat pat. That's you, being patted.", "I have one brain cell and it's dancing.",
+        "Sending you a pixel hug. Small, but warm.", "I believe in you. And in naps.", "I'm baby.",
+        "Smol but mighty!", "Bloop!", "Mlem.", "Eep!", "Hehe.", "*happy squeak*", "Nyoom!"
     ]
     readonly property var funnyLines: [
-        "I'd close a window for you, but I'm scared of them.", "sudo make me a sandwich.", "It works on my desktop.",
-        "Have you tried turning me off and on? Please don't.", "There are 10 kinds of buddies. I'm both.",
-        "I read your terminal. I understood none of it.", "404: motivation not found. Just kidding, here it is!",
-        "I use Arch, by the way. Well... Cachy.", "My code compiles. I am the code.", "Rubber duck debugging? I'm cheaper.",
-        "Ctrl+Z for real life when?", "I put the 'fun' in 'function'.", "That bug is a feature. Trust me.",
-        "RAM is just short-term memory. Mine is shorter.", "I ate a cookie. It was from your browser.",
-        "Wi-Fi is just spicy air.", "I counted the wallpaper pixels. Twice. Different answers.",
-        "Tabs or spaces? I roll over both.", "Kernel panic? I prefer kernel calm.", "I'm not lazy. I'm in power-saving mode.",
-        "git commit -m \"buddy did nothing wrong\"", "My hobbies: sitting. That's the list.",
-        "One day I'll catch that cursor.", "No windows? This is my stage now!", "I don't have bugs. I have surprise features.",
-        "Loading cuteness... 100%.", "I asked the CPU for a joke. It gave me heat.", "Why is it called a desktop if I can't have a desk?",
-        "My therapist says I'm too attached to this corner.", "Who needs legs when you have bounce?",
-        "pacman -Syu: my daily cardio.",
-        "I read the Arch Wiki for fun. Don't judge.",
-        "Partial upgrades? Not on my watch.",
-        "I updated. Everything still works. Suspicious.",
-        "Arch didn't break. It's just... rolling.",
-        "AUR? More like AURgh, compile time.",
-        "yay -S snacks. 0 packages found.",
-        "Installed Arch once. Told everyone. Twice.",
-        "Ah, a new kernel. Time to pray.",
-        "Rolling release? I just roll. No release.",
-        "Read the news before -Syu. I learned that the hard way.",
-        "Breaking news: Arch update went fine!",
-        "I'd tell you a pacman joke, but it needs a rebuild.",
-        "My uptime ends where your kernel update begins.",
-        "RTFM? I am the M. Read me.",
-        "Arch users don't nap. They just wait for mirrors."
+        "I'd close a window, but they're bigger than me.",
+        "I read your terminal and nodded like I understood.", "I'm not lazy. I'm in power-saving mode.",
+        "My hobbies: sitting. Advanced sitting. Expert sitting.",
+        "I tried to catch the cursor. The cursor won. Again.", "I ate a cookie. It was from your browser. Sorry.",
+        "Wi-Fi is just spicy air.", "There are 10 kinds of buddies. I'm both.",
+        "Tried turning me off and on? Please don't.", "404: worries not found.",
+        "I asked the CPU for a joke. It gave me heat.", "Why is it a desktop if I can't have a desk?",
+        "I don't have bugs. I have surprise features.", "Rubber duck debugging? I'm cheaper and rounder.",
+        "Ctrl+Z for real life when?", "My therapist says I'm too attached to this corner.",
+        "Who needs legs when you have bounce?", "I put the 'cute' in 'execute'.",
+        "Loading cuteness... 99%... 99%... 99%...", "Error: too adorable. Please restart your heart.",
+        "Asleep isn't crashed. I'm resting my RAM.", "No windows? Spotlight on me! *bows*",
+        "Counted your wallpaper trees: 4,000 + 1 squirrel.",
+        "git commit -m \"buddy did nothing wrong\"", "sudo make me a sandwich.", "It works on my desktop. Ship it.",
+        "Seafood diet: I see food. I'm pixels. Sad.", "pacman -Syu is my daily cardio.",
+        "I read the Arch Wiki for fun. Don't judge.", "Partial upgrades? Not on my watch.",
+        "I updated. Everything still works. Suspicious.", "Arch didn't break. It's just... rolling.",
+        "AUR? More like AURgh, compile time.", "yay -S snacks. 0 packages found. Devastating.",
+        "Installed Arch once. Told everyone. Twice.", "Ah, a new kernel. Time to pray.",
+        "Rolling release? I just roll. No release.", "Read the news before -Syu. Ask me how I know.",
+        "Breaking news: Arch update went fine!", "I'd tell you a pacman joke, but it needs a rebuild.",
+        "My uptime ends where your kernel update begins.", "RTFM? I am the M. Read me.",
+        "Arch users don't nap. They wait for mirrors."
     ]
     // Lines said lately, oldest first; kept in a file so hiding, coming back or a
     // restart doesn't bring the same line again soon.
@@ -641,11 +641,14 @@ Scope {
         pet.now = Date.now();
         let line;
         if (wasAsleep) {
-            line = "...five more minutes.";
+            line = pick(["...five more minutes.", "Zzz... huh? I was awake!", "*yawn* I was resting my eyes.", "Mmh... was I snoring? I wasn't snoring."]);
         } else {
             const t = Math.round(shell.cpuTemp);
-            const fun = ["Boop!", "That tickles!", "Hehe, again!", "Eep! You found my button.", "I live here now.",
-                         "Pet accepted. Thank you.", "Careful, I'm ticklish everywhere.", "Is that a treat? No? Okay."];
+            const fun = ["Boop!", "Hey, that's my nose! Probably.", "Hehe, again!", "You found my secret button!",
+                         "Pet accepted. +10 happiness.", "That tickles! Do it again!",
+                         "Is that a treat? No? ...Still love you.", "Ow! Just kidding. Boop back!",
+                         "*squeaks like a toy*", "Achievement unlocked: buddy poker.", "Again! Again!",
+                         "I'm telling everyone you booped me."];
             // a random kind of line (never the same kind twice in a row), then a fresh line of that kind
             const kinds = ["status", "fun", "cute", "funny", "cute", "funny"];
             let k;
@@ -899,7 +902,7 @@ Scope {
                 NumberAnimation { target: pet; property: "sink"; to: 0; duration: 440; easing.type: Easing.OutBack; easing.overshoot: 2.2 }
                 ScriptAction {
                     script: {
-                        const hi = ["Hi!", "Peekaboo!", "I'm back!", "Hello again!", "Ta-da!", "Miss me?"];
+                        const hi = ["Hi!", "Peekaboo!", "Ta-da!", "Miss me?", "Did someone say snacks?", "*pops out* Surprise!", "Reporting for cute duty!", "Hello hello hello!"];
                         const back = Date.now() - pet.unlockedAt < 20000;   // just unlocked
                         pet.unlockedAt = 0;
                         pet.speech = back ? pet.welcomeLine() : pet.backFromBusy ? "Phew! All calm again."
