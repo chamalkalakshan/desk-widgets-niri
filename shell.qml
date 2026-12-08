@@ -62,7 +62,7 @@ ShellRoot {
                     if (under(x + (i + 0.5) * w / 12, y + (j + 0.5) * h / 6)) hit++;
             return hit >= 0.9 * 72;
         };
-        const top = 40 + root.edgeMargin;   // below Noctalia's top bar
+        const top = root.niriCardTop;   // below Noctalia's top bar
         root.leftCovered = tiled.length > 0 || covered(root.edgeMargin, top, 320, root.leftColH);
         root.rightCovered = strip >= W - root.edgeMargin - root.cardWidth / 2
             || covered(W - root.edgeMargin - root.cardWidth, top, root.cardWidth, root.rightColH);
@@ -158,6 +158,10 @@ ShellRoot {
     FileView { id: locationFile; path: Quickshell.shellPath("location.txt"); blockLoading: true; printErrors: false }
     readonly property real cardOpacity: 0.5
     readonly property int edgeMargin: 30
+    // niri: cards start at a fixed y just under Noctalia's top bar (38 tall, no edge
+    // margin) + an 8 px gap. They ignore the bar's reserved space so they stay put when
+    // niri-bar-title slims the bar.
+    readonly property int niriCardTop: 46
     readonly property int cardWidth: 360
     readonly property bool preview: Quickshell.env("DESK_WIDGETS_PREVIEW") === "1"
 
@@ -595,6 +599,10 @@ ShellRoot {
     // ---------- Desktop buddy (Pet.qml) ----------
     Pet { id: pet; shell: root }
 
+    // Desktop clock, bottom-right (niri only). Was its own program "qs -c bar-clock"
+    // until 2026-12-09; one program for cards, buddy and clock saves ~120 MB RAM.
+    BarClock { enabled: root.niri }
+
     // ---------- Window ----------
     Variants {
         model: Quickshell.screens
@@ -606,13 +614,13 @@ ShellRoot {
             WlrLayershell.layer: root.preview ? WlrLayer.Overlay : WlrLayer.Bottom
             WlrLayershell.namespace: "desk-widgets"
             WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
-            exclusionMode: root.niri ? ExclusionMode.Normal : ExclusionMode.Ignore   // niri: below Noctalia's top bar
+            exclusionMode: ExclusionMode.Ignore   // niri: fixed spot below the bar (niriCardTop), not its live reserved space
             exclusiveZone: 0
             color: "transparent"
             mask: Region {}          // clicks pass through to the desktop
 
             anchors { top: true; right: true }
-            margins { top: root.edgeMargin; right: root.edgeMargin }
+            margins { top: root.niri ? root.niriCardTop : root.edgeMargin; right: root.edgeMargin }
             implicitWidth: root.cardWidth
             implicitHeight: column.implicitHeight
 
@@ -847,13 +855,13 @@ ShellRoot {
             WlrLayershell.layer: root.preview ? WlrLayer.Overlay : WlrLayer.Bottom
             WlrLayershell.namespace: "desk-widgets"
             WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
-            exclusionMode: ExclusionMode.Normal   // stay clear of Caelestia's bar
+            exclusionMode: root.niri ? ExclusionMode.Ignore : ExclusionMode.Normal   // Hyprland: stay clear of Caelestia's bar; niri: fixed spot
             exclusiveZone: 0
             color: "transparent"
             mask: Region {}
 
             anchors { top: true; left: true }
-            margins { top: root.edgeMargin; left: root.edgeMargin }
+            margins { top: root.niri ? root.niriCardTop : root.edgeMargin; left: root.edgeMargin }
             implicitWidth: 320
             implicitHeight: leftCol.implicitHeight
 
