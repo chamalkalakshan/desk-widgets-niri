@@ -2,6 +2,7 @@
 // - eyes follow the mouse cursor while it moves (then look straight ahead again), it blinks and breathes
 // - hover: it perks up; click: it hops and says something (no drag and drop: removed 2026-12-09)
 // - mood follows the system: sweats when the CPU is hot, sad on low battery, sleeps late at night
+//   (from 22:00 it also says bedtime lines)
 //   or when the mouse has been still for a long while
 // - it only shows on an empty workspace (no windows): about 2.5 s after you get there it pops up
 //   out of the ground with a wobble, a hop, sparkles and a "Hi!",
@@ -361,6 +362,21 @@ Scope {
         "Sending you a pixel hug. Small, but warm.", "I believe in you. And in naps.", "I'm baby.",
         "Smol but mighty!", "Bloop!", "Mlem.", "Eep!", "Hehe.", "*happy squeak*", "Nyoom!"
     ]
+    // near bedtime (bedtimeFrom until nightTo, i.e. 22:00-06:00) it also says these, added 2026-12-09
+    readonly property int bedtimeFrom: 22
+    readonly property bool bedtime: { const h = new Date(now).getHours(); return h >= bedtimeFrom || h < nightTo }
+    readonly property var bedtimeLines: [
+        "It's getting late. Pyjamas time?", "*yawn* Sorry. That one escaped.",
+        "One more episode? I won't tell anyone. But your eyes will.",
+        "Bedtime is just a save point for humans.", "The moon is up. That's our cue.",
+        "My eyelids weigh about a gigabyte each right now.", "Sleep is the best update. No reboot needed.",
+        "Tomorrow-you will thank tonight-you for sleeping.", "Even the CPU fans want a nap.",
+        "Counting sheep... 1... 2... 404 sheep not found.", "Teeth brushed? I brushed my pixels.",
+        "Dream big. Then dream some more.", "Last one to bed is a sleepy potato. I'm the potato.",
+        "Lights low, blanket on, worries off.", "Good night, keyboard. Good night, mouse. Good night, you.",
+        "The bugs will still be there tomorrow. Promise.", "Hot cocoa and bed? Best combo ever.",
+        "Shhh... the wallpaper is already asleep.", "Screens off soon? Your eyes say please.",
+        "Snuggle mode: loading... loading...", "Tomorrow is a fresh new tab."]
     readonly property var funnyLines: [
         "I'd close a window, but they're bigger than me.",
         "I read your terminal and nodded like I understood.", "I'm not lazy. I'm in power-saving mode.",
@@ -430,7 +446,7 @@ Scope {
             "Drink some water. I can't, I'm pixels."
         ];
         const r = Math.random();
-        const lines = r < 0.42 ? cuteLines : r < 0.84 ? funnyLines : facts.filter(l => recent.indexOf(l) < 0).length ? facts : funnyLines;
+        const lines = bedtime && Math.random() < 0.5 ? bedtimeLines : r < 0.42 ? cuteLines : r < 0.84 ? funnyLines : facts.filter(l => recent.indexOf(l) < 0).length ? facts : funnyLines;
         pet.speech = pick(lines);
         hush.restart();
         if (Math.random() < 0.5) { pet.burstGlyph = "✦"; burstAnim.restart() }
@@ -749,7 +765,7 @@ Scope {
                          "*squeaks like a toy*", "Achievement unlocked: buddy poker.", "Again! Again!",
                          "I'm telling everyone you booped me."];
             // a random kind of line (never the same kind twice in a row), then a fresh line of that kind
-            const kinds = ["status", "fun", "cute", "funny", "cute", "funny"];
+            const kinds = pet.bedtime ? ["status", "fun", "cute", "funny", "bedtime", "bedtime"] : ["status", "fun", "cute", "funny", "cute", "funny"];
             let k;
             do { k = kinds[Math.floor(Math.random() * kinds.length)] } while (k === pet.lastKind);
             pet.lastKind = k;
@@ -759,7 +775,7 @@ Scope {
                 if (shell.batPct > 0) st.push("Battery " + shell.batPct + "%" + (shell.batStatus === "Charging" ? ", charging." : shell.batStatus === "Discharging" ? ", on battery." : ", plugged in."));
                 line = pick(st);
             } else {
-                line = pick(k === "fun" ? fun : k === "cute" ? cuteLines : funnyLines);
+                line = pick(k === "fun" ? fun : k === "cute" ? cuteLines : k === "bedtime" ? bedtimeLines : funnyLines);
             }
         }
         pet.speech = line;
