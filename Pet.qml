@@ -1,6 +1,6 @@
 // Desktop buddy: a small creature that lives on the desktop.
 // - eyes follow the mouse cursor while it moves (then look straight ahead again), it blinks and breathes
-// - hover: it perks up; click: it hops and says something; drag: move it (position is remembered)
+// - hover: it perks up; click: it hops and says something (no drag and drop: removed 2026-12-09)
 // - mood follows the system: sweats when the CPU is hot, sad on low battery, sleeps late at night
 //   or when the mouse has been still for a long while
 // - it only shows on an empty workspace (no windows): about 2.5 s after you get there it pops up
@@ -45,7 +45,7 @@ Scope {
     readonly property bool onlyOnEmptyWorkspace: true   // false = always on the desktop
     readonly property real appearDelaySec: 2.5      // wait this long on an empty workspace before popping up
     readonly property bool stayOnLeftHalf: true     // never cross the middle of the screen
-    // where it stands unless dragged: its feet right on the bottom edge of the screen.
+    // where it stands: its feet right on the bottom edge of the screen.
     // niri: the screen edge itself; Hyprland: on Caelestia's bottom screen border; KDE: on the panel
     readonly property real groundBottom: onNiri ? -15 : -4
     readonly property bool batteryAware: true       // calm down while running on battery
@@ -80,7 +80,7 @@ Scope {
     property bool waving: false
     property real sink: 0              // how far it is still down behind the edge (peek)
     property real stepPhase: 0         // walking: drives the feet
-    readonly property bool atWork: working && !asleep && speech === "" && !hovered && !dragging && sink === 0 && !waving && !curious
+    readonly property bool atWork: working && !asleep && speech === "" && !hovered && sink === 0 && !waving && !curious
                                    && !walk.running && !spin.running && !dance.running && !bigJump.running
     function wave() { waving = true; waveOff.restart() }
     Timer { id: waveOff; interval: 1700; onTriggered: pet.waving = false }
@@ -94,7 +94,6 @@ Scope {
     property real awakeUntil: 0
     property real now: Date.now()
     property bool hovered: false
-    property bool dragging: false
     property bool blink: false
     property string lastKind: ""
     property string speech: ""
@@ -109,7 +108,7 @@ Scope {
 
     readonly property bool idle: now - lastMove > 8000
     // something is going on: worth the per-frame redraw of breathing
-    readonly property bool busyLook: !idle || speech !== "" || hovered || dragging || walk.running
+    readonly property bool busyLook: !idle || speech !== "" || hovered || walk.running
     // the z's float only at the start of a nap
     property bool zzzFresh: false
     onAsleepChanged: { zzzFresh = asleep; if (asleep) zzzStop.restart() }
@@ -284,11 +283,11 @@ Scope {
         bedWalk = true;     // after the restart: a walk that was already running stops first, and that clears it
     }
     NumberAnimation { id: bedDrop; target: pet; property: "posBottom"; to: pet.groundBottom; duration: 600; easing.type: Easing.InOutQuad }
-    readonly property bool wantSleep: now > awakeUntil && !hovered && !dragging
+    readonly property bool wantSleep: now > awakeUntil && !hovered
                                    && (powerSave || (!lively && (night || now - lastMove > (saver ? sleepAfterIdleMinBattery : sleepAfterIdleMin) * 60000)))
     readonly property bool hot: shell.cpuTemp >= 85
     readonly property bool lowBattery: shell.batPct > 0 && shell.batPct <= 20 && shell.batStatus !== "Charging"
-    readonly property string mood: asleep ? "sleep" : speech !== "" ? "talk" : hot ? "hot" : lowBattery ? "sad" : hovered ? "happy" : "normal"
+    readonly property string mood: asleep ? "sleep" : face !== "" ? face : speech !== "" ? "talk" : hot ? "hot" : lowBattery ? "sad" : hovered ? "happy" : "normal"
 
     Timer { interval: 1000; running: pet.live; repeat: true; onTriggered: pet.now = Date.now() }
     Timer { interval: 6000; running: true; onTriggered: pet.settled = true }
@@ -320,7 +319,7 @@ Scope {
     Timer {
         id: trickTimer
         interval: pet.trickEverySec * 1000
-        running: pet.live && !pet.asleep && !pet.dragging
+        running: pet.live && !pet.asleep
         repeat: true
         onTriggered: {
             interval = pet.saver ? (pet.trickEverySecBattery + Math.random() * 15) * 1000
@@ -467,18 +466,7 @@ Scope {
         walk.restart();
     }
 
-    // ---------- Remembered position ----------
-    FileView {
-        id: store
-        path: pet.stateDir + "/pet.json"
-        blockLoading: true
-        printErrors: false
-    }
     Component.onCompleted: {
-        try {
-            const p = JSON.parse(store.text());
-            if (typeof p.left === "number" && typeof p.bottom === "number") { posLeft = p.left; posBottom = p.bottom <= 0 ? groundBottom : p.bottom }
-        } catch (e) {}
         posLeft = Math.max(0, Math.min(maxLeft(), posLeft));
         try {
             const r = JSON.parse(saidStore.text());
@@ -493,10 +481,6 @@ Scope {
         // ends 14 px short of that window, so the box never has to slide off-centre
         return loneLeft >= 0 ? Math.max(0, Math.min(usual, loneLeft - 220 * size - 4)) : usual;
     }
-    function savePosition() {
-        store.setText(JSON.stringify({ left: Math.round(posLeft), bottom: Math.round(posBottom) }));
-    }
-
     // ---------- Mouse cursor position (from Hyprland) ----------
     Process {
         id: cursorProc
@@ -631,6 +615,121 @@ Scope {
     Timer { id: hush; interval: Math.max(3800, pet.speech.length * 80) + pet.speech.length * 24;   // long lines stay up longer, plus the typing time
         onTriggered: pet.speech = "" }
 
+    // ---------- Window size ----------
+    readonly property real winW: 220 * size
+    // 260 tall (was 200): room above the buddy for a speech box of up to ~8 lines;
+    // with 200 a 4+ line box (long line, or narrow box near the screen edge) was cut at the top
+    readonly property real winH: stageH * size
+    readonly property real stageH: 260
+
+    // ---------- Reactions (2026-12-09) ----------
+    // A short-lived face: "dizzy" (spiral eyes), "love" (heart eyes), "surprised", "shy" (blush).
+    property string face: ""
+    Timer { id: faceOff; onTriggered: pet.face = "" }
+    function setFace(f, ms) { face = f; if (ms > 0) { faceOff.interval = ms; faceOff.restart() } else faceOff.stop() }
+    function react(lines, glyph) {
+        awakeUntil = Math.max(awakeUntil, Date.now() + 60000);
+        now = Date.now(); lastMove = Date.now();
+        if (lines) { speech = pick(lines); hush.restart() }
+        if (glyph) { burstGlyph = glyph; burstAnim.restart() }
+    }
+    readonly property var petLines: ["Purrr~", "More pets please!", "Best. Human. Ever.", "Oh yes, right there.",
+        "I'm melting... in a good way.", "Pets received. Happiness: 200%.", "*happy noises*", "You have magic hands."]
+    readonly property var sleepyPetLines: ["Mmm... five more pets.", "Zzz... purr... zzz.", "*sleepy wiggle*"]
+    readonly property var dizzyLines: ["Too many boops! Boop overflow!", "The room is spinning... wheee...",
+        "I see stars. Five of them. Pretty.", "Okay okay! I'm awake!", "Error 418: I'm a dizzy teapot."]
+    readonly property var spinLines: ["Wheee!", "Spin me right round!", "Again! Again!", "I'm a tornado!"]
+    readonly property var shyLines: ["Hey! That's my private click!", "Eep! Don't look at me like that.", "*blushes in pixels*",
+        "You can't right-click a buddy! ...Can you?", "Context menu? I AM the context."]
+    readonly property var squishLines: ["Squiiish!", "Mmmph! I'm a pancake!", "Squeeze accepted."]
+    readonly property var boingLines: ["Boing!", "Unsquished! Thanks.", "Am I a stress ball now?"]
+
+    // clicked many times in a row -> dizzy
+    property var clickTimes: []
+    function clicked() {
+        const t = Date.now();
+        clickTimes = clickTimes.filter(x => t - x < 3000).concat([t]);
+        if (clickTimes.length >= 5) {
+            clickTimes = [];
+            setFace("dizzy", 3200); spin.restart();
+            react(dizzyLines, "✦");
+            return true;
+        }
+        return false;
+    }
+    // mouse rubbed back and forth over it (not pressed) -> loves it
+    property real rubLastX: -1
+    property int rubDir: 0
+    property var rubTurns: []
+    property real lovedAt: 0
+    function rubbed(x) {
+        if (rubLastX < 0) { rubLastX = x; return }
+        const dx = x - rubLastX;
+        if (Math.abs(dx) < 3) return;
+        rubLastX = x;
+        const d = dx > 0 ? 1 : -1;
+        if (rubDir !== 0 && d !== rubDir) {
+            const t = Date.now();
+            rubTurns = rubTurns.filter(x => t - x < 1500).concat([t]);
+            if (rubTurns.length >= 4 && t - lovedAt > 5000) {
+                rubTurns = []; lovedAt = t;
+                const sleepy = asleep;
+                setFace("love", 2800); hop.restart();
+                react(sleepy ? sleepyPetLines : petLines, "♥");
+            }
+        }
+        rubDir = d;
+    }
+    // scroll wheel over it -> spins; keep going -> dizzy
+    property var spinTimes: []
+    function wheeled() {
+        if (spin.running || bigJump.running) return;
+        const t = Date.now();
+        spinTimes = spinTimes.filter(x => t - x < 5000).concat([t]);
+        spin.restart();
+        if (spinTimes.length >= 4) { spinTimes = []; setFace("dizzy", 3000); react(dizzyLines, "✦") }
+        else react(spinTimes.length === 1 ? spinLines : null, "✦");
+    }
+    // right-click -> shy
+    function rightClicked() { setFace("shy", 2600); react(shyLines, "♥") }
+    // press and hold -> squish; let go -> boing
+    property bool squished: false
+    function squishStart() { squished = true; squish.restart(); react(squishLines, null) }
+    function squishEnd() { squished = false; unsquish.restart(); hop.restart(); react(boingLines, "✦") }
+
+    // internet / homelab gone or back (only hosts that know them; desk-buddy doesn't)
+    property bool netLost: false
+    property bool hlLost: false
+    Timer {
+        id: netConfirm; interval: 5000
+        onTriggered: if (pet.shell.netName === "" && !pet.netLost) {
+            pet.netLost = true;
+            if (pet.live && pet.shown) { pet.setFace("surprised", 3000); pet.react(["Uh oh, the internet ran away!", "No internet? Who unplugged the spicy air?"], null) }
+        }
+    }
+    Connections {
+        target: pet.shell
+        ignoreUnknownSignals: true
+        function onNetNameChanged() {
+            if (!pet.settled) return;
+            if (pet.shell.netName === "") netConfirm.restart();
+            else if (pet.netLost) {
+                pet.netLost = false;
+                if (pet.live && pet.shown) pet.react(["Internet's back! Phew.", "The spicy air is back!"], "✦");
+            }
+        }
+        function onHlOnlineChanged() {
+            if (!pet.settled || !pet.shell.hlEnabled) return;
+            if (!pet.shell.hlOnline && !pet.hlLost) {
+                pet.hlLost = true;
+                if (pet.live && pet.shown) pet.react(["Homelab went quiet... is it napping?", "Homelab isn't answering. Rude."], null);
+            } else if (pet.shell.hlOnline && pet.hlLost) {
+                pet.hlLost = false;
+                if (pet.live && pet.shown) pet.react(["Homelab's back! Hi, homelab!", "Homelab woke up! Yay!"], "♥");
+            }
+        }
+    }
+
     function greeting() {
         const h = new Date().getHours();
         return h < 5 ? "Still up?" : h < 12 ? "Good morning!" : h < 17 ? "Good afternoon!" : h < 22 ? "Good evening!" : "Getting late...";
@@ -683,8 +782,8 @@ Scope {
 
         anchors { left: true; bottom: true }
         margins { left: pet.posLeft; bottom: pet.posBottom }
-        implicitWidth: 220 * pet.size
-        implicitHeight: 200 * pet.size
+        implicitWidth: pet.winW
+        implicitHeight: pet.winH
 
         // where clicks land (window coordinates, so scaled by hand)
         Item {
@@ -697,7 +796,7 @@ Scope {
 
         // centre of the face in screen coordinates, for the eyes
         readonly property real faceX: pet.posLeft + (body.x + body.width / 2) * pet.size
-        readonly property real faceY: (screen ? screen.height : 1080) - pet.posBottom - height + (body.y + bodyShift.y + 34) * pet.size
+        readonly property real faceY: (screen ? screen.height : 1080) - pet.posBottom - pet.winH + (body.y + bodyShift.y + 34) * pet.size
         readonly property real dx: pet.cursorX - faceX
         readonly property real dy: pet.cursorY - faceY
         readonly property real dist: Math.max(1, Math.sqrt(dx * dx + dy * dy))
@@ -707,7 +806,7 @@ Scope {
 
         Item {
         id: stage
-        width: 220; height: 200
+        width: 220; height: pet.stageH
         scale: pet.size
         transformOrigin: Item.TopLeft
         opacity: pet.fadeIn ? 1 : 0
@@ -1021,6 +1120,17 @@ Scope {
                 }
             }
 
+            // press and hold: squish down; let go: boing back
+            ParallelAnimation {
+                id: squish
+                NumberAnimation { target: bodySquash; property: "yScale"; to: 0.72; duration: 260; easing.type: Easing.OutQuad }
+                NumberAnimation { target: bodySquash; property: "xScale"; to: 1.22; duration: 260; easing.type: Easing.OutQuad }
+            }
+            ParallelAnimation {
+                id: unsquish
+                NumberAnimation { target: bodySquash; property: "yScale"; to: 1; duration: 520; easing.type: Easing.OutElastic }
+                NumberAnimation { target: bodySquash; property: "xScale"; to: 1; duration: 520; easing.type: Easing.OutElastic }
+            }
             // hop when clicked
             SequentialAnimation {
                 id: hop
@@ -1029,7 +1139,7 @@ Scope {
             }
             // a small hop of its own now and then
             Timer {
-                interval: 45000; running: pet.live && !pet.asleep && !pet.dragging; repeat: true
+                interval: 45000; running: pet.live && !pet.asleep; repeat: true
                 onTriggered: if (Math.random() < 0.6) hop.restart()
             }
 
@@ -1150,7 +1260,8 @@ Scope {
                             required property int index
                             readonly property bool closed: pet.blink || pet.winkEye === index
                             // a drawn line instead of an eye: 1 = happy arch, 2 = asleep
-                            readonly property int line: pet.asleep ? 2 : pet.mood === "happy" && pet.winkEye !== index ? 1 : 0
+                            readonly property int line: pet.asleep ? 2 : pet.face === "dizzy" ? 3 : pet.face === "love" ? 4
+                                : pet.face === "shy" || (pet.mood === "happy" && pet.winkEye !== index) ? 1 : 0
                             onLineChanged: lid.requestPaint()
                             width: 22; height: 26; radius: 11
                             x: (index === 0 ? 20 : 58) + (index === 0 ? 2 : 16) * torso.lie
@@ -1158,7 +1269,7 @@ Scope {
                             color: line ? "transparent" : "#ffffff"
                             transform: Scale {
                                 origin.y: 15
-                                yScale: eye.closed && !eye.line ? 0.1 : pet.mood === "talk" ? 1.08 : 1
+                                yScale: eye.closed && !eye.line ? 0.1 : pet.face === "surprised" ? 1.2 : pet.mood === "talk" ? 1.08 : 1
                                 Behavior on yScale { NumberAnimation { duration: 90 } }
                             }
                             Canvas {
@@ -1169,9 +1280,24 @@ Scope {
                                     const c = getContext("2d"); c.reset();
                                     c.lineWidth = 2.8; c.lineCap = "round"; c.strokeStyle = "#16161a";
                                     c.beginPath();
-                                    if (eye.line === 2) { c.moveTo(3, 12); c.quadraticCurveTo(11, 21, 19, 12) }
-                                    else { c.moveTo(3, 17); c.quadraticCurveTo(11, 4, 19, 17) }
-                                    c.stroke();
+                                    if (eye.line === 3) {            // dizzy: a spiral
+                                        c.lineWidth = 2.2;
+                                        for (let a = 0; a <= Math.PI * 5; a += 0.25) {
+                                            const r = 1 + a * 0.55, px = 11 + Math.cos(a) * r, py = 13 + Math.sin(a) * r;
+                                            if (a === 0) c.moveTo(px, py); else c.lineTo(px, py);
+                                        }
+                                        c.stroke();
+                                    } else if (eye.line === 4) {     // in love: a heart
+                                        c.fillStyle = "#ff5c8a";
+                                        c.moveTo(11, 22);
+                                        c.bezierCurveTo(-2, 13, 3, 2, 11, 9);
+                                        c.bezierCurveTo(19, 2, 24, 13, 11, 22);
+                                        c.fill();
+                                    } else {
+                                        if (eye.line === 2) { c.moveTo(3, 12); c.quadraticCurveTo(11, 21, 19, 12) }
+                                        else { c.moveTo(3, 17); c.quadraticCurveTo(11, 4, 19, 17) }
+                                        c.stroke();
+                                    }
                                 }
                             }
                             Rectangle {   // pupil
@@ -1195,8 +1321,9 @@ Scope {
                             width: 14; height: 8; radius: 4
                             x: (index === 0 ? 10 : 76) + (index === 0 ? 0 : 18) * torso.lie
                             y: 46 - 16 * torso.lie
-                            color: pet.hot ? "#ff6b5e" : pet.accentColor
-                            opacity: pet.hot ? 0.9 : pet.hovered || pet.mood === "talk" || pet.winkEye >= 0 ? 0.9 : 0.45
+                            color: pet.hot ? "#ff6b5e" : pet.face === "shy" || pet.face === "love" ? "#ff7a9a" : pet.accentColor
+                            opacity: pet.hot || pet.face === "shy" || pet.face === "love" ? 0.95
+                                   : pet.hovered || pet.mood === "talk" || pet.winkEye >= 0 ? 0.9 : 0.45
                             Behavior on opacity { NumberAnimation { duration: 200 } }
                         }
                     }
@@ -1228,6 +1355,18 @@ Scope {
                                 ctx.stroke();
                             } else if (mood === "hot") {           // wobbly
                                 ctx.moveTo(4, 7); ctx.quadraticCurveTo(8, 2, 13, 7); ctx.quadraticCurveTo(18, 12, 22, 7);
+                                ctx.stroke();
+                            } else if (mood === "dizzy") {         // wavy
+                                ctx.moveTo(3, 7); ctx.quadraticCurveTo(7, 1, 11, 7); ctx.quadraticCurveTo(15, 13, 19, 7); ctx.quadraticCurveTo(21, 4, 23, 7);
+                                ctx.stroke();
+                            } else if (mood === "love") {          // big smile
+                                ctx.moveTo(3, 3); ctx.quadraticCurveTo(13, 17, 23, 3);
+                                ctx.stroke();
+                            } else if (mood === "surprised") {     // little "o", filled
+                                ctx.ellipse(8, 1, 10, 13);
+                                ctx.fill();
+                            } else if (mood === "shy") {           // tiny wobbly smile
+                                ctx.moveTo(8, 5); ctx.quadraticCurveTo(11, 9, 13, 6); ctx.quadraticCurveTo(15, 9, 18, 5);
                                 ctx.stroke();
                             } else if (mood === "sleep") {         // small "o"
                                 ctx.ellipse(10, 4, 6, 6);
@@ -1371,34 +1510,33 @@ Scope {
                 }
             }
 
-            // hover, click and drag
+            // hover and click; rub = pet, right-click = shy, hold = squish, wheel = spin (no drag)
             MouseArea {
+                id: petMouse
                 anchors.fill: hit
                 hoverEnabled: true
-                cursorShape: pet.dragging ? Qt.ClosedHandCursor : Qt.PointingHandCursor
-                property real pressX: 0
-                property real pressY: 0
-                property bool moved: false
+                acceptedButtons: Qt.LeftButton | Qt.RightButton
+                cursorShape: Qt.PointingHandCursor
+                property bool held: false
+                Timer { id: holdTimer; interval: 650; onTriggered: { petMouse.held = true; pet.squishStart() } }
                 onEntered: {
                     pet.hovered = true; pet.awakeUntil = Math.max(pet.awakeUntil, Date.now() + 20000);
+                    pet.rubLastX = -1; pet.rubDir = 0; pet.rubTurns = [];
                     if (pet.burst === 0) { pet.burstGlyph = "♥"; burstAnim.restart() }
                 }
                 onExited: pet.hovered = false
-                onPressed: mouse => { pressX = mouse.x; pressY = mouse.y; moved = false }
-                onPositionChanged: mouse => {
-                    if (!pressed) return;
-                    const mx = mouse.x - pressX, my = mouse.y - pressY;
-                    if (!moved && Math.abs(mx) + Math.abs(my) < 6) return;
-                    moved = true;
-                    pet.dragging = true;
-                    const sw = win.screen ? win.screen.width : 1920, sh = win.screen ? win.screen.height : 1080;
-                    walk.stop();
-                    pet.posLeft = Math.max(0, Math.min(pet.stayOnLeftHalf ? pet.maxLeft() : sw - win.width, pet.posLeft + mx * pet.size));
-                    pet.posBottom = Math.max(Math.min(0, pet.groundBottom), Math.min(sh - win.height, pet.posBottom - my * pet.size));
+                onWheel: wheel => pet.wheeled()
+                onPressed: mouse => {
+                    if (mouse.button === Qt.RightButton) { pet.rightClicked(); return }
+                    held = false;
+                    holdTimer.restart();
                 }
-                onReleased: {
-                    if (moved) { pet.dragging = false; pet.savePosition() }
-                    else pet.talk();
+                onPositionChanged: mouse => { if (!pressed) pet.rubbed(mouse.x) }
+                onReleased: mouse => {
+                    if (mouse.button !== Qt.LeftButton) return;
+                    holdTimer.stop();
+                    if (held) { held = false; pet.squishEnd() }
+                    else if (!pet.clicked()) pet.talk();
                 }
             }
         }

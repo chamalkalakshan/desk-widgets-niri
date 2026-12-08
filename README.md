@@ -44,8 +44,7 @@ A small creature that lives on an empty workspace, or beside a lone floating win
 
 - **It talks** in a little game-style dialog box that types each line out. It never repeats a line
   soon, even after a restart (it remembers the last 70 lines it said).
-- **It reacts.** Hover and it perks up with hearts, click and it hops and says something, drag to
-  move it. It remembers where you put it.
+
 - **It has poses.** It tilts its head when curious, gets a laptop out while the CPU is busy, peeks
   over the screen edge before climbing out, waves hello, and walks to its corner to sleep.
 - **It has moods.** It sweats when the CPU is hot, looks sad on low battery, and sleeps late at night
